@@ -1,1 +1,0 @@
-D:\slavid_app\android_tv\app\CMakeLists.txt

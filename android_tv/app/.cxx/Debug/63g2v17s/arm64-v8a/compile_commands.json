@@ -1,7 +1,0 @@
-[
-{
-  "directory": "D:/slavid_app/android_tv/app/.cxx/Debug/63g2v17s/arm64-v8a",
-  "command": "D:\\android_sdk\\ndk\\28.2.13676358\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang++.exe --target=aarch64-none-linux-android26 --sysroot=D:/android_sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dnative_lib_EXPORTS -ID:/slavid_app/android_tv/app/libnode/include/node -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -fno-limit-debug-info  -fPIC -o CMakeFiles\\native-lib.dir\\src\\main\\cpp\\native-lib.cpp.o -c D:\\slavid_app\\android_tv\\app\\src\\main\\cpp\\native-lib.cpp",
-  "file": "D:\\slavid_app\\android_tv\\app\\src\\main\\cpp\\native-lib.cpp"
-}
-]

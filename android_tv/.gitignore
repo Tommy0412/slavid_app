@@ -3,6 +3,7 @@
 .jks
 /local.properties
 /.idea
+/.cxx
 .DS_Store
 /build
 /captures
