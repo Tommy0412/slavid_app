@@ -1,0 +1,238 @@
+plugins {
+    id 'com.android.application'
+	id 'com.google.gms.google-services'
+	id 'com.google.firebase.crashlytics'
+}
+
+import java.util.Properties
+
+base {
+    archivesName = "android"
+}
+
+// --------------------------------------------------
+// Load config.properties
+// --------------------------------------------------
+def configProperties = new Properties()
+file("config.properties").withInputStream { stream ->
+    configProperties.load(stream)
+}
+
+def appName = configProperties.getProperty("appName", "DefaultAppName")
+def packageName = configProperties.getProperty("packageName", "com.example.default")
+def cfgVersionCode = configProperties.getProperty("versionCode", "1").toInteger()
+def cfgVersionName = configProperties.getProperty("versionName", "0.0.1")
+
+// --------------------------------------------------
+// Rename source package + XML references + strings.xml app_name
+// --------------------------------------------------
+task renameSourcePackage {
+    doLast {
+        def newPkg = packageName
+        if (!newPkg) {
+            throw new GradleException("packageName missing in config.properties")
+        }
+
+        def srcRoot = file("src/main/java")
+        if (!srcRoot.exists()) {
+            println "No src/main/java directory found, skipping package rename"
+            return
+        }
+
+        // Detect existing package directory (deepest single-path)
+        def oldDir = srcRoot
+        while (true) {
+            def children = oldDir.listFiles()?.findAll { it.isDirectory() }
+            if (children == null || children.size() != 1) break
+            oldDir = children[0]
+        }
+
+        if (oldDir == srcRoot) {
+            println "No existing package directory detected"
+            return
+        }
+
+        def oldPkgPath = oldDir.path.replace(srcRoot.path + File.separator, "")
+        def oldPkg = oldPkgPath.replace(File.separator, ".")
+
+        if (oldPkg == newPkg) {
+            println "Package already correct: $newPkg"
+            return
+        }
+
+        println "Renaming package:"
+        println "  $oldPkg  →  $newPkg"
+
+        def newDir = file("src/main/java/${newPkg.replace('.', '/')}")
+
+        newDir.parentFile.mkdirs()
+
+        // Move Java/Kotlin sources
+        ant.move(file: oldDir, tofile: newDir)
+
+        // Remove empty directories
+        def p = oldDir.parentFile
+        while (p != null && p != srcRoot && p.listFiles()?.length == 0) {
+            p.delete()
+            p = p.parentFile
+        }
+
+        // Rewrite package declarations in source files
+        fileTree(dir: newDir, includes: ['**/*.java', '**/*.kt']).each { f ->
+            f.text = f.text.replaceAll(
+                /package\s+${oldPkg.replace('.', '\\.')}/,
+                "package $newPkg"
+            )
+        }
+
+        // Rewrite XML references (tools:context, android:name, etc.)
+        fileTree(dir: "src/main/res", includes: ['**/*.xml']).each { f ->
+            f.text = f.text.replaceAll(
+                oldPkg.replace('.', '\\.'),
+                newPkg
+            )
+        }
+
+// --------------------------------------------------
+// Update strings.xml app_name
+// --------------------------------------------------
+def stringsFile = file("src/main/res/values/strings.xml")
+if (stringsFile.exists()) {
+    def updated = stringsFile.getText('UTF-8')
+        .replaceAll(/(?s)<string name="app_name">.*?<\/string>/,
+                    "<string name=\"app_name\">${appName}</string>")
+    stringsFile.write(updated, 'UTF-8')
+    println "Updated strings.xml app_name → ${appName}"
+} else {
+    println "strings.xml not found, skipping app_name update"
+}
+
+    }
+}
+
+// Ensure renaming runs before build
+preBuild.dependsOn renameSourcePackage
+
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+} else {
+    throw new GradleException("keystore.properties not found at: ${keystorePropertiesFile.absolutePath}")
+}
+
+// --------------------------------------------------
+// Android configuration
+// --------------------------------------------------
+android {
+    namespace = packageName
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = packageName
+        minSdk = 26
+        targetSdk = 36
+        versionCode = cfgVersionCode
+        versionName = cfgVersionName
+		
+		testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        externalNativeBuild {
+            cmake {
+				cppFlags = [""]
+                arguments "-DANDROID_STL=c++_shared"
+            }
+        }
+
+        ndk {
+            //abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
+        }
+    }
+	
+	splits {
+    abi {
+        enable = true
+        reset()
+        include "armeabi-v7a", "arm64-v8a", "x86_64"
+        universalApk = true
+    }
+}
+signingConfigs {
+        release {
+            storeFile file(keystoreProperties['storeFile'])
+            storePassword keystoreProperties['storePassword']
+            keyAlias keystoreProperties['keyAlias']
+            keyPassword keystoreProperties['keyPassword']
+        }
+    }
+	
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.release
+            minifyEnabled = false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+   kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "CMakeLists.txt"
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs 'libnode/bin/'
+        }
+    }
+
+}
+
+// --------------------------------------------------
+// Dependencies
+// --------------------------------------------------
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+
+     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1") {
+      exclude group: "com.android.support", module: "support-annotations"
+     }
+
+    testImplementation 'junit:junit:4.13.2'
+    
+    implementation "androidx.core:core-ktx:1.16.0"
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "androidx.activity:activity:1.10.1"
+    implementation 'org.apache.commons:commons-compress:1.27.1' 
+    
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+	implementation 'com.google.firebase:firebase-crashlytics'
+    implementation 'com.google.firebase:firebase-analytics'
+    implementation 'com.google.firebase:firebase-perf'
+
+   constraints {
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.0") {
+            because("kotlin-stdlib-jdk7 is now a part of kotlin-stdlib")
+        }
+        implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.0") {
+            because("kotlin-stdlib-jdk8 is now a part of kotlin-stdlib")
+        }
+    }
+}
+
+// Apply google-services plugin for Firebase
+apply plugin: 'com.google.gms.google-services'

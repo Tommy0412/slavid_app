@@ -1,0 +1,22 @@
+{
+  "name": "slavid",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "start": "cd dist  && node --watch --trace-deprecation index.js",
+    "build": "npx esbuild server.js --bundle --platform=node --format=cjs --outfile=dist/index.js && cpx \"public/**/*\" dist && node copy-dist.mjs"
+  },
+  "keywords": [],
+  "author": "Tommy0412",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "linkedom": "0.18.12",
+    "set-cookie-parser": "^4.1.0"
+  },
+  "devDependencies": {
+    "cpx": "^1.5.0",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,1 @@
+D:\slavid_app\android_tv\app\build\intermediates\cxx\Debug\63g2v17s\obj\arm64-v8a

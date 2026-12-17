@@ -1,0 +1,3 @@
+D:/slavid_app/android_tv/app/.cxx/Debug/63g2v17s/armeabi-v7a/CMakeFiles/native-lib.dir
+D:/slavid_app/android_tv/app/.cxx/Debug/63g2v17s/armeabi-v7a/CMakeFiles/edit_cache.dir
+D:/slavid_app/android_tv/app/.cxx/Debug/63g2v17s/armeabi-v7a/CMakeFiles/rebuild_cache.dir

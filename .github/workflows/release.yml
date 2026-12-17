@@ -1,0 +1,161 @@
+name: Build and Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: '22'
+  JAVA_VERSION: '21'
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Build slavid_src
+        working-directory: slavid_src
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run build
+      - uses: actions/upload-artifact@v6
+        with:
+          name: web-dist
+          path: slavid_src/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  android:
+    needs: web
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mobile
+            dir: android
+          - name: tv
+            dir: android_tv
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          lfs: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-dist
+          path: ${{ matrix.dir }}/app/src/main/assets/nodejs-project
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: gradle
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Build signed release APK
+        working-directory: ${{ matrix.dir }}
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+      - name: Collect APKs
+        run: |
+          mkdir out
+          find "${{ matrix.dir }}/app/build/outputs/apk" -path '*release*' -name '*.apk' \
+            -exec sh -c 'cp "$1" "out/SlaVid-${{ matrix.name }}-$(basename "$1")"' _ {} \;
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-${{ matrix.name }}
+          path: out/
+          if-no-files-found: error
+
+  electron:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: build:win
+            name: win
+          - os: ubuntu-latest
+            script: build:linux
+            name: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          lfs: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-dist
+          path: electron/dist/nodejs
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install rpm tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+      - name: Build Electron app
+        working-directory: electron
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run ${{ matrix.script }} -- --publish never
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir out
+          for d in dist release dist_electron out; do
+            p="electron/$d"
+            [ -d "$p" ] && find "$p" -maxdepth 1 -type f \
+              \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' \
+                 -o -name '*.AppImage' -o -name '*.zip' -o -name '*.tar.gz' \) \
+              -exec cp {} out/ \;
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v6
+        with:
+          name: electron-${{ matrix.name }}
+          path: out/
+          if-no-files-found: error
+
+  release:
+    needs: [android, electron]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: release
+          pattern: '{android,electron}-*'
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          files: release/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.kilo/
+
+android/app/src/main/assets/nodejs-project/
+android_tv/app/src/main/assets/nodejs-project/
+
+# Gradle / Android build output
+.gradle/
+android/**/build/
+android_tv/**/build/
+local.properties
+*.apk
+*.aab
+
+# signing keys
+*.jks
+*.keystore
+
+# electron-builder output: keep only icons
+electron/build/*
+!electron/build/.icon-ico/
+!electron/build/icons/

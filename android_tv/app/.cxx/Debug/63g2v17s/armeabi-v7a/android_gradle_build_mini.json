@@ -1,0 +1,29 @@
+{
+  "buildFiles": [
+    "D:\\slavid_app\\android_tv\\app\\CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "D:\\android_sdk\\cmake\\3.22.1\\bin\\ninja.exe",
+      "-C",
+      "D:\\slavid_app\\android_tv\\app\\.cxx\\Debug\\63g2v17s\\armeabi-v7a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "D:\\android_sdk\\cmake\\3.22.1\\bin\\ninja.exe",
+    "-C",
+    "D:\\slavid_app\\android_tv\\app\\.cxx\\Debug\\63g2v17s\\armeabi-v7a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "native-lib::@6890427a1f51a3e7e1df": {
+      "artifactName": "native-lib",
+      "abi": "armeabi-v7a",
+      "output": "D:\\slavid_app\\android_tv\\app\\build\\intermediates\\cxx\\Debug\\63g2v17s\\obj\\armeabi-v7a\\libnative-lib.so",
+      "runtimeFiles": [
+        "D:\\slavid_app\\android_tv\\app\\libnode\\bin\\armeabi-v7a\\libnode.so"
+      ]
+    }
+  }
+}

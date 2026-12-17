@@ -1,0 +1,57 @@
+{
+  "name": "SlaVid",
+  "version": "0.1.2",
+  "description": "filmovi i serije bez reklama besplatno",
+  "homepage": "https://github.com/Tommy0412/slavid_app",
+  "desktopName": "com.tommy0412.slavid",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --x64",
+    "build:linux": "electron-builder --linux"
+  },
+  "build": {
+    "asar": false,
+    "appId": "com.tommy0412.slavid",
+    "productName": "SlaVid",
+    "copyright": "Copyright © 2026 Tommy0412",
+	"electronLanguages": ["en-US", "hr", "sr"],
+    "directories": {
+      "output": "build"
+    },
+    "win": {
+	  "target": ["nsis"],
+      "icon": "icon.ico",
+      "defaultArch": "x64"
+    },
+    "linux": {
+      "target": ["deb", "rpm"],
+      "category": "Utility",
+      "maintainer": "Tommy0412",
+      "icon": "build/icons"
+    },
+    "deb": {
+      "depends": ["gconf2", "gconf-service", "libnotify4", "libxtst6", "libnss3"]
+    },
+    "rpm": {
+      "depends": ["libnotify", "libXtst", "nss"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "artifactName": "${productName} Windows Install ${version}.${ext}"
+    },
+    "files": [
+      "**/*",
+      "!node_modules/**/*",
+      "!build/**/*",
+      "dist/**/*"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Tommy0412",
+  "license": "CC BY-NC-ND 4.0"
+}

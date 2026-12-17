@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="hr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slavid</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'cinema-red': '#8B0000',
+                        'cinema-dark': '#1a1a1a',
+                        'cinema-gold': '#DAA520',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Roboto:wght@300;400;500&display=swap');
+
+        body {
+            font-family: 'Roboto', sans-serif;
+            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            min-height: 100vh;
+            padding: 20px;
+            overflow-x: hidden;
+        }
+
+        .title-font { font-family: 'Oswald', sans-serif; }
+
+        /* TV Focus Styles */
+        .tv-focusable {
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            outline: none !important;
+            border: 2px solid transparent;
+        }
+
+        .tv-focusable:focus {
+            transform: scale(1.05);
+            border-color: #DAA520 !important; /* Gold border on focus */
+            background-color: rgba(139, 0, 0, 0.2) !important;
+            box-shadow: 0 0 30px rgba(218, 165, 32, 0.4);
+        }
+
+        .card {
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .pulse { animation: pulse 2s infinite; }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .movie-reel {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-image:
+                radial-gradient(circle at 25% 25%, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+                radial-gradient(circle at 75% 75%, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+            background-size: 40px 40px; z-index: -1;
+        }
+    </style>
+</head>
+
+<body class="text-white">
+    <div id="updateBox" class="hidden p-4 border-2 border-cinema-red bg-cinema-dark text-white mb-8 rounded-lg tv-focusable" tabindex="1">
+        <p class="text-cinema-gold font-bold">Nova Verzija Dostupna!</p>
+        <p class="text-sm text-gray-400">Trenutna: <span id="localVer"></span> | Najnovija: <span id="remoteVer"></span></p>
+        <a id="downloadLink" href="#" target="_blank" class="block mt-2 text-cinema-red font-bold hover:text-cinema-gold underline">Download</a>
+    </div>
+
+    <div class="movie-reel"></div>
+
+    <div class="max-w-6xl mx-auto py-8 px-4">
+        <header class="text-center mb-12">
+            <h1 class="title-font text-5xl md:text-7xl font-bold mb-4 text-cinema-gold tracking-widest">
+                <i class="fas fa-film mr-3"></i> SLAVID
+            </h1>
+            <p class="text-xl text-gray-300">Filmsko putovanje počinje ovdje.</p>
+        </header>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
+
+            <a href="/filmoviplex" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="3">
+                <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-clapperboard"></i></div>
+                <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Server 1</h2>
+                <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
+            </a>
+
+
+            <a href="/videoteka" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="3">
+                <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-clapperboard"></i></div>
+                <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Server 2</h2>
+                <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
+            </a>
+
+            <a href="/balkanteka" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="5">
+                <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-tv"></i></div>
+                <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Domaće Serije</h2>
+                <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
+            </a>
+
+            <a href="/gledajonline" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="6">
+                <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-film"></i></div>
+                <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Domaći Filmovi</h2>
+                <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
+            </a>
+
+        </div>
+
+        <div class="text-center space-y-6">
+            <p class="text-gray-400">Kontakt i Podrška</p>
+            <div class="flex flex-wrap justify-center gap-4">
+                <a href="https://slavideo.chatango.com/" class="tv-focusable px-8 py-3 bg-cinema-dark border border-cinema-red text-white font-bold rounded-lg" tabindex="7">Chat</a>
+                <a href="https://t.me/Tommy0412" class="tv-focusable px-8 py-3 bg-cinema-dark border border-cinema-red text-white font-bold rounded-lg" tabindex="8">Telegram</a>
+                <a href="https://ko-fi.com/embedsito" class="tv-focusable px-8 py-3 bg-cinema-red text-white font-bold rounded-lg" tabindex="9">Doniraj ❤️</a>
+            </div>
+        </div>
+
+        <footer class="mt-16 text-center text-gray-500 text-sm">
+            <p>SlaVid &copy; 2026</p>
+        </footer>
+    </div>
+
+    <script>
+        window.addEventListener('load', () => {
+            const firstServer = document.querySelector('[tabindex="2"]');
+            if (firstServer) firstServer.focus();
+        });
+    </script>
+    <script src="version-check.js"></script>
+</body>
+</html>
