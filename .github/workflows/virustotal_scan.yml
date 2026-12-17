@@ -1,0 +1,40 @@
+name: VirusTotal Scan
+
+on:
+  release:
+    types: [published, edited, prereleased]
+  workflow_dispatch: 
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download Release Assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.release.tag_name }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --limit 1 | awk -F '\t' '{print $3}')
+          fi
+          # Download everything
+          gh release download "$TAG" --pattern "*.apk" --pattern "*.exe" --clobber
+          rm -f app-universal-debug.apk
+
+      - name: VirusTotal Scan
+        uses: crazy-max/ghaction-virustotal@v4
+        with:
+          vt_api_key: ${{ secrets.VIRUSTOTAL_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          update_release_body: true
+          request_rate: 60 
+          files: |
+            android-arm64-v8a-debug.apk
+            android-armeabi-v7a-debug.apk
+            android-x86_64-debug.apk
+            SlaVid.Windows.Setup.*.exe
