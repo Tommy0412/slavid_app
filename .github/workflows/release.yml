@@ -67,19 +67,30 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-      - name: Build signed release APK
-        working-directory: ${{ matrix.dir }}
+      - name: Create keystore.properties
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > "${{ matrix.dir }}/keystore.properties"
+      - name: Create google-services.json
+        env:
+          GSJ: ${{ matrix.name == 'tv' && secrets.GOOGLE_SERVICES_JSON_TV || secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GSJ" ]; then
+            echo "$GSJ" | base64 -d > "${{ matrix.dir }}/app/google-services.json"
+          fi
+      - name: Build signed release APK
+        working-directory: ${{ matrix.dir }}
+        run: |
           chmod +x gradlew
-          ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          ./gradlew assembleRelease
       - name: Collect APKs
         run: |
           mkdir out
@@ -129,7 +140,7 @@ jobs:
         shell: bash
         run: |
           mkdir out
-          for d in dist release dist_electron out; do
+          for d in build; do
             p="electron/$d"
             [ -d "$p" ] && find "$p" -maxdepth 1 -type f \
               \( -name '*.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' \
