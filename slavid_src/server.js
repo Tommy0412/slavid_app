@@ -39,13 +39,7 @@ function httpsGet(urlStr, headers) {
     var u = new URL(urlStr);
     dns.resolve4(u.hostname, function (err, addrs) {
       if (err || !addrs || !addrs.length) {
-        // Fallback to regular fetch if DNS resolution fails
-        fetch(urlStr, { headers }).then(function (res) {
-          return res.arrayBuffer();
-        }).then(function (ab) {
-          resolve(Buffer.from(ab));
-        }).catch(reject);
-        return;
+        return reject(err || new Error("no A record for " + u.hostname));
       }
       var req = https.request(
         {
@@ -62,26 +56,12 @@ function httpsGet(urlStr, headers) {
           res.on("data", function (c) { chunks.push(c); });
           res.on("end", function () {
             var body = Buffer.concat(chunks);
-            if (res.statusCode < 200 || res.statusCode >= 300) {
-              // Fallback to fetch if https.request gets an error status
-              fetch(urlStr, { headers }).then(function (res2) {
-                return res2.arrayBuffer();
-              }).then(function (ab) {
-                resolve(Buffer.from(ab));
-              }).catch(reject);
-              return;
-            }
             resolve(body);
           });
         }
       );
       req.on("error", function (e) {
-        // Fallback to fetch if https.request fails
-        fetch(urlStr, { headers }).then(function (res) {
-          return res.arrayBuffer();
-        }).then(function (ab) {
-          resolve(Buffer.from(ab));
-        }).catch(reject);
+        reject(e);
       });
       req.end();
     });
@@ -2401,8 +2381,8 @@ async function unwrapGledajIframeUrl(url2, refererUrl) {
     if (!isTrembedWrapperUrl(current)) return current;
     const base = isVideotekaWrapperUrl(current) ? b64d("aHR0cHM6Ly92aWRlb3Rla2EuaW5mby8=") : `${BASE_URL_GLEDAJ}/`;
     try {
-      const res = await fetchWithTimeout(current, { headers: { "User-Agent": ABYSS_UA, Referer: refererUrl || base } }, 30000);
-      const html = await res.text();
+      const buf = await httpsGet(current, { "User-Agent": ABYSS_UA, Referer: refererUrl || base });
+      const html = buf.toString("utf8");
       const nested = collectIframeUrls(html, current);
       if (!nested.length) return current;
       current = nested[0];
@@ -3989,32 +3969,19 @@ function generateHTML(moviesData, searchQuery, currentPage) {
 <html lang="hr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Balkanteka</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>${searchQuery ? `Pretraga: ${searchQuery} - Balkanteka` : "Balkanteka"}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        primary: '#3b82f6', /* Lighter blue for better TV visibility */
-                        secondary: '#22c55e',
-                        dark: '#0f172a'
-                    }
-                }
-            }
-        }
-    </script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
         body {
             font-family: 'Inter', sans-serif;
-            background: #0f172a; /* Switched to dark for TV/Modern mobile */
+            background: #050505;
             color: #f1f5f9;
             min-height: 100vh;
+            -webkit-tap-highlight-color: transparent;
         }
-        
         :focus {
             outline: none !important;
             ring: 4px;
@@ -4027,7 +3994,7 @@ function generateHTML(moviesData, searchQuery, currentPage) {
         .movie-card {
             transition: all 0.2s ease-out;
         }
-        
+
         .movie-card:focus-within {
             transform: scale(1.05);
             box-shadow: 0 0 0 4px #3b82f6, 0 20px 25px -5px rgba(0, 0, 0, 0.5);
@@ -4035,10 +4002,10 @@ function generateHTML(moviesData, searchQuery, currentPage) {
         }
 
         .btn-animated { transition: all 0.2s ease; }
-        
+
         input:focus {
-            background: white !important;
-            color: black !important;
+            background: #1e293b !important;
+            color: white !important;
         }
 
         .fade-in { animation: fadeIn 0.4s ease-out; }
@@ -4046,10 +4013,22 @@ function generateHTML(moviesData, searchQuery, currentPage) {
             from { opacity: 0; transform: translateY(10px); }
             to { opacity: 1; transform: translateY(0); }
         }
+
+        .poster-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            padding: 8px;
+        }
+
+        @media (min-width: 640px) { .poster-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; } }
+        @media (min-width: 1024px) { .poster-grid { grid-template-columns: repeat(5, 1fr); gap: 16px; } }
+        @media (min-width: 1440px) { .poster-grid { grid-template-columns: repeat(6, 1fr); gap: 20px; } }
+        @media (min-width: 1920px) { .poster-grid { grid-template-columns: repeat(7, 1fr); gap: 20px; } }
     </style>
 </head>
 <body class="p-4 sm:p-8">
-    <div class="container mx-auto max-w-7xl">
+    <div class="container mx-auto max-w-[1600px]">
 
         <div class="bg-slate-800 rounded-2xl shadow-2xl p-4 sm:p-8 mb-8 fade-in border border-slate-700">
             <div class="flex flex-col lg:flex-row items-center justify-between gap-6">
@@ -4066,15 +4045,15 @@ function generateHTML(moviesData, searchQuery, currentPage) {
                             >
                         </div>
                     </form>
-                    <button type="submit" form="searchForm" class="btn-animated bg-primary hover:bg-blue-600 text-white px-8 py-4 rounded-xl font-bold flex items-center justify-center gap-2">
+                    <button type="submit" form="searchForm" class="btn-animated bg-blue-600 hover:bg-blue-500 text-white px-8 py-4 rounded-xl font-bold flex items-center justify-center gap-2">
                         <i class="fas fa-search"></i> Tra\u017Ei
                     </button>
                 </div>
                 <div class="flex gap-3 w-full lg:w-auto">
-                    <button onclick="window.location.reload()" class="btn-animated bg-slate-700 hover:bg-slate-600 text-white px-5 py-4 rounded-xl font-semibold flex-1 flex items-center justify-center gap-2">
+                    <button onclick="window.location.reload()" class="btn-animated bg-slate-700 hover:bg-slate-600 text-white px-5 py-4 rounded-xl font-semibold flex items-center justify-center gap-2">
                         <i class="fas fa-sync-alt"></i> Osve\u017Ei
                     </button>
-                    <button onclick="window.location.href='/'" class="btn-animated bg-slate-900 hover:bg-black text-white px-5 py-4 rounded-xl font-semibold flex-1 flex items-center justify-center gap-2 border border-slate-700">
+                    <button onclick="window.location.href='/'" class="btn-animated bg-slate-900 hover:bg-black text-white px-5 py-4 rounded-xl font-semibold flex items-center justify-center gap-2 border border-slate-700">
                         <i class="fas fa-home"></i> Po\u010Detna
                     </button>
                 </div>
@@ -4083,29 +4062,29 @@ function generateHTML(moviesData, searchQuery, currentPage) {
 
         <div class="mb-8 fade-in px-2">
             <h2 class="text-2xl sm:text-3xl font-bold text-white flex items-center gap-3">
-                ${searchQuery ? `<i class="fas fa-search text-primary"></i> Rezultati: ${searchQuery}` : '<i class="fas fa-fire text-orange-500"></i> Najnovije'}
+                ${searchQuery ? `<i class="fas fa-search text-blue-600"></i> Rezultati: ${searchQuery}` : '<i class="fas fa-fire text-orange-500"></i> Najnovije'}
             </h2>
         </div>
 
-        <div id="moviesContainer" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6 mb-12">
+        <div id="moviesContainer" class="poster-grid">
             ${movies.length > 0 ? movies.map((movie) => `
-                    <div class="movie-card bg-slate-800 rounded-2xl overflow-hidden shadow-lg border border-slate-700 group">
+                    <div class="movie-card bg-slate-800 rounded-xl overflow-hidden shadow-lg border border-slate-700 group">
                         <div class="relative aspect-[2/3] overflow-hidden">
                             <img 
                                 src="/image-proxy?url=${encodeURIComponent(movie.imageUrl)}" 
-                                alt="${movie.title.replace(/"/g, '"')}" 
-                                class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                                alt="${escapeHtml(movie.title)}" 
+                                class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                                 onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 600%22><rect fill=%22%231e293b%22 width=%22400%22 height=%22600%22/><text x=%22200%22 y=%22300%22 text-anchor=%22middle%22 fill=%22%2394a3b8%22 font-family=%22sans-serif%22 font-size=%2224%22>Nema+Slike</text></svg>';">
                             >
-                            <div class="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent opacity-60"></div>
+                            <div class="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent opacity-0 group-focus:opacity-100 transition-opacity"></div>
                         </div>
-                        <div class="p-5">
-                            <h3 class="text-lg font-bold text-white mb-4 line-clamp-2 h-14">
+                        <div class="p-3">
+                            <h3 class="text-lg font-bold text-white line-clamp-2 h-14 group-focus:text-white transition-colors">
                                 ${movie.title}
                             </h3>
                             <a 
                                 href="/balkanteka/watch?url=${encodeURIComponent(movie.link)}" 
-                                class="btn-animated w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 focus:bg-white focus:text-blue-900"
+                                class="btn-animated w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2"
                             >
                                 <i class="fas fa-play"></i> Gledaj
                             </a>
@@ -4120,16 +4099,16 @@ function generateHTML(moviesData, searchQuery, currentPage) {
         ${totalPages > 1 ? `
         <div class="flex flex-wrap justify-center items-center gap-3 mb-12 pb-10" id="paginationContainer">
             <a href="/balkanteka/search?s=${encodeURIComponent(searchQuery)}&page=${currentPage > 1 ? currentPage - 1 : 1}" 
-               class="px-5 py-3 bg-slate-800 rounded-xl border border-slate-700 hover:bg-slate-700 focus:bg-primary transition-all">
+               class="px-5 py-3 bg-slate-800 rounded-xl border border-slate-700 hover:bg-slate-700 focus:bg-blue-600 focus:text-white transition-all">
                <i class="fas fa-chevron-left"></i>
             </a>
             
-            <span class="px-6 py-3 bg-slate-900 border border-slate-700 rounded-xl font-bold text-primary">
+            <span class="px-6 py-3 bg-slate-900 border border-slate-700 rounded-xl font-bold text-blue-600">
                 ${currentPage} / ${totalPages}
             </span>
             
             <a href="/balkanteka/search?s=${encodeURIComponent(searchQuery)}&page=${currentPage < totalPages ? currentPage + 1 : totalPages}" 
-               class="px-5 py-3 bg-slate-800 rounded-xl border border-slate-700 hover:bg-slate-700 focus:bg-primary transition-all">
+               class="px-5 py-3 bg-slate-800 rounded-xl border border-slate-700 hover:bg-slate-700 focus:bg-blue-600 focus:text-white transition-all">
                <i class="fas fa-chevron-right"></i>
             </a>
         </div>
@@ -4233,78 +4212,130 @@ function generateVideotekaHTML(moviesData, searchQuery, currentPage) {
 <html lang="hr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>${searchQuery ? `Pretraga: ${searchQuery} - Videoteka` : "Videoteka"}</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        primary: '#03c1ef',
-                        secondary: '#8c3596',
-                        dark: '#110920'
-                    }
-                }
-            }
-        }
-    </script>
     <style>
-        body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #110920; color: #fff; min-height: 100vh; }
-        :focus { outline: none !important; ring: 4px; border-color: #03c1ef !important; background-color: #242230 !important; transform: scale(1.03); z-index: 50; }
-        .movie-card { transition: all 0.2s ease-out; }
-        .movie-card:focus-within { transform: scale(1.05); box-shadow: 0 0 0 4px #03c1ef, 0 20px 25px -5px rgba(0,0,0,0.5); z-index: 10; }
-        input:focus { background: #242230 !important; color: #fff !important; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #050505;
+            color: #f1f5f9;
+            min-height: 100vh;
+            -webkit-tap-highlight-color: transparent;
+        }
+        :focus {
+            outline: none !important;
+            ring: 4px;
+            border-color: #03c1ef !important;
+            background-color: #1e293b !important;
+            transform: scale(1.03);
+            z-index: 50;
+        }
+
+        .movie-card {
+            transition: all 0.2s ease-out;
+        }
+
+        .movie-card:focus-within {
+            transform: scale(1.05);
+            box-shadow: 0 0 0 4px #03c1ef, 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+        }
+
+        .btn-animated { transition: all 0.2s ease; }
+
+        input:focus {
+            background: #1e293b !important;
+            color: white !important;
+        }
+
+        .fade-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .poster-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            padding: 8px;
+        }
+
+        @media (min-width: 640px) { .poster-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; } }
+        @media (min-width: 1024px) { .poster-grid { grid-template-columns: repeat(5, 1fr); gap: 16px; } }
+        @media (min-width: 1440px) { .poster-grid { grid-template-columns: repeat(6, 1fr); gap: 20px; } }
+        @media (min-width: 1920px) { .poster-grid { grid-template-columns: repeat(7, 1fr); gap: 20px; } }
     </style>
 </head>
 <body class="p-4 sm:p-8">
-    <div class="container mx-auto max-w-7xl">
-        <div class="bg-gray-dark rounded-2xl shadow-2xl p-4 sm:p-8 mb-8 border border-gray">
-            <div class="flex flex-col sm:flex-row items-center justify-between gap-6">
+    <div class="container mx-auto max-w-[1600px]">
+
+        <div class="bg-slate-800 rounded-2xl shadow-2xl p-4 sm:p-8 mb-8 fade-in border border-slate-700">
+            <div class="flex flex-col lg:flex-row items-center justify-between gap-6">
                 <div class="flex flex-col sm:flex-row gap-4 w-full lg:w-2/3">
                     <form id="searchForm" class="flex-1 relative">
                         <div class="relative">
                             <i class="fas fa-search absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 text-xl"></i>
-                            <input type="text" id="searchInput" placeholder="Tra\u017Ei filmove i serije..." value="${escapeHtml(searchQuery)}" class="w-full pl-12 pr-4 py-4 text-lg bg-gray border-2 border-gray-light rounded-xl focus:outline-none transition-all">
+                            <input 
+                                type="text" 
+                                id="searchInput" 
+                                placeholder="Tra\u017Ei filmove i serije..." 
+                                value="${escapeHtml(searchQuery)}"
+                                class="w-full pl-12 pr-4 py-4 text-lg bg-slate-900 border-2 border-slate-700 rounded-xl focus:outline-none transition-all"
+                            >
                         </div>
                     </form>
-                    <button type="submit" form="searchForm" class="btn-animated bg-primary hover:#03c1ef text-white px-8 py-4 rounded-xl font-bold flex items-center justify-center gap-2"><i class="fas fa-search"></i> Tra\u017Ei</button>
+                    <button type="submit" form="searchForm" class="btn-animated bg-blue-600 hover:bg-blue-500 text-white px-8 py-4 rounded-xl font-bold flex items-center justify-center gap-2">
+                        <i class="fas fa-search"></i> Tra\u017Ei
+                    </button>
                 </div>
                 <div class="flex gap-3 w-full lg:w-auto">
-                    <button onclick="window.location.reload()" class="btn-animated bg-gray-light hover:bg-gray text-white px-5 py-4 rounded-xl font-semibold flex items-center justify-center gap-2"><i class="fas fa-sync-alt"></i> Osve\u017Ei</button>
-                    <button onclick="window.location.href='/'" class="btn-animated bg-gray hover:#000 text-white px-5 py-4 rounded-xl font-semibold flex items-center justify-center gap-2 border border-gray"><i class="fas fa-home"></i> Po\u010Detna</button>
+                    <button onclick="window.location.reload()" class="btn-animated bg-slate-700 hover:bg-slate-600 text-white px-5 py-4 rounded-xl font-semibold flex items-center justify-center gap-2">
+                        <i class="fas fa-sync-alt"></i> Osve\u017Ei
+                    </button>
+                    <button onclick="window.location.href='/'" class="btn-animated bg-slate-900 hover:bg-black text-white px-5 py-4 rounded-xl font-semibold flex items-center justify-center gap-2 border border-slate-700">
+                        <i class="fas fa-home"></i> Po\u010Detna
+                    </button>
                 </div>
             </div>
         </div>
-        <div class="mb-8 px-2">
-            <h2 class="text-2xl sm:text-3xl font-bold text-white flex items-center gap-3">${searchQuery ? `<i class="fas fa-search text-primary"></i> Rezultati: ${escapeHtml(searchQuery)}` : '<i class="fas fa-fire text-orange-500"></i> Najnovije'}</h2>
+
+        <div class="mb-8 fade-in px-2">
+            <h2 class="text-2xl sm:text-3xl font-bold text-white flex items-center gap-3">
+                ${searchQuery ? `<i class="fas fa-search text-blue-600"></i> Rezultati: ${searchQuery}` : '<i class="fas fa-fire text-orange-500"></i> Najnovije'}
+            </h2>
         </div>
-        <div id="moviesContainer" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6 mb-12">
+
+        <div id="moviesContainer" class="poster-grid">
             ${movies.length > 0 ? movies.map((movie) => {
-        const typeLabel = movie.type === "series" ? '<span class="text-xs bg-secondary/20 text-secondary px-2 py-1 rounded">Serija</span>' : '<span class="text-xs bg-gray/50 text-gray-light px-2 py-1 rounded">Film</span>';
-        return `<div class="movie-card bg-gray rounded-2xl overflow-hidden shadow-lg border border-gray group">
+        const typeLabel = movie.type === "series" ? '<span class="text-xs bg-blue-600/20 text-blue-600 px-2 py-1 rounded">Serija</span>' : '<span class="text-xs bg-gray/50 text-gray-light px-2 py-1 rounded">Film</span>';
+        return `<div class="movie-card bg-slate-800 rounded-xl overflow-hidden shadow-lg border border-slate-700 group">
                         <div class="relative aspect-[2/3] overflow-hidden">
-                            <img src="/image-proxy?url=${encodeURIComponent(movie.imageUrl)}" alt="${escapeHtml(movie.title)}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 600%22><rect fill=%22%23242230%22 width=%22400%22 height=%22600%22/><text x=%22200%22 y=%22300%22 text-anchor=%22middle%22 fill=%22%2394a3b8%22 font-family=%22sans-serif%22 font-size=%2224%22>Nema+Slike</text></svg>';">
+                            <img src="/image-proxy?url=${encodeURIComponent(movie.imageUrl)}" alt="${escapeHtml(movie.title)}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 600%22><rect fill=%22%231e293b%22 width=%22400%22 height=%22600%22/><text x=%22200%22 y=%22300%22 text-anchor=%22middle%22 fill=%22%2394a3b8%22 font-family=%22sans-serif%22 font-size=%2224%22>Nema+Slike</text></svg>';">
                         </div>
-                        <div class="p-5">
+                        <div class="p-3">
                             <div class="flex justify-between items-start mb-2">
-                                <h3 class="text-lg font-bold text-white line-clamp-2">${escapeHtml(movie.title)}</h3>
+                                <h3 class="text-lg font-bold text-white line-clamp-2 h-14 group-focus:text-white transition-colors">${escapeHtml(movie.title)}</h3>
                                 ${typeLabel}
                             </div>
-                            <a href="/videoteka/watch?url=${encodeURIComponent(movie.link)}" class="btn-animated w-full bg-primary hover:#03c1ef text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2"><i class="fas fa-play"></i> Gledaj</a>
+                            <a href="/videoteka/watch?url=${encodeURIComponent(movie.link)}" class="btn-animated w-full bg-blue-600 hover:bg-blue-500 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2"><i class="fas fa-play"></i> Gledaj</a>
                         </div>
-                    </div>`;
-      }).join("") : `<div class="col-span-full text-center py-20 bg-gray rounded-2xl border border-dashed border-gray"><i class="fas fa-film text-6xl text-gray-light mb-4"></i><h3 class="text-xl font-bold text-gray-light">Nije prona\u0111eno</h3></div>`}
+                    </div>
+                `}).join("") : `<div class="col-span-full text-center py-20 bg-slate-800 rounded-2xl border border-dashed border-slate-700"><i class="fas fa-film text-6xl text-slate-600 mb-4"></i><h3 class="text-xl font-bold text-slate-400">Nije prona\u0111eno</h3></div>`}
         </div>
+
         ${totalPages > 1 ? `
         <div class="flex flex-wrap justify-center items-center gap-3 mb-12 pb-10" id="paginationContainer">
-            <a href="/videoteka/search?s=${encodeURIComponent(searchQuery)}&page=${currentPage > 1 ? currentPage - 1 : 1}" class="px-5 py-3 bg-gray rounded-xl border border-gray hover:bg-gray-light focus:bg-primary transition-all"><i class="fas fa-chevron-left"></i></a>
-            <span class="px-6 py-3 bg-gray-dark rounded-xl border border-gray font-bold text-primary">${currentPage} / ${totalPages}</span>
-            <a href="/videoteka/search?s=${encodeURIComponent(searchQuery)}&page=${currentPage < totalPages ? currentPage + 1 : totalPages}" class="px-5 py-3 bg-gray rounded-xl border border-gray hover:bg-gray-light focus:bg-primary transition-all"><i class="fas fa-chevron-right"></i></a>
+            <a href="/videoteka/search?s=${encodeURIComponent(searchQuery)}&page=${currentPage > 1 ? currentPage - 1 : 1}" class="px-5 py-3 bg-slate-800 rounded-xl border border-slate-700 hover:bg-slate-700 focus:bg-blue-600 focus:text-white transition-all"><i class="fas fa-chevron-left"></i></a>
+            <span class="px-6 py-3 bg-slate-900 border border-slate-700 rounded-xl font-bold text-blue-600">${currentPage} / ${totalPages}</span>
+            <a href="/videoteka/search?s=${encodeURIComponent(searchQuery)}&page=${currentPage < totalPages ? currentPage + 1 : totalPages}" class="px-5 py-3 bg-slate-800 rounded-xl border border-slate-700 hover:bg-slate-700 focus:bg-blue-600 focus:text-white transition-all"><i class="fas fa-chevron-right"></i></a>
         </div>
         ` : ""}
     </div>
+
     <script>
         document.getElementById('searchForm').addEventListener('submit', function(e) {
             e.preventDefault();
@@ -4601,8 +4632,8 @@ function generateIframePlayerMarkup(iframeUrl, season = "", episode = "") {
 }
 async function findIframeInPage(url2) {
   try {
-    const response = await fetch(url2, { headers: { "User-Agent": ABYSS_UA } });
-    const text = await response.text();
+    const buf = await httpsGet(url2, { "User-Agent": ABYSS_UA });
+    const text = buf.toString("utf8");
     const urls = collectIframeUrls(text, url2);
     return urls.find((u) => isAbyssUrl(u)) || urls[0] || null;
   } catch (e) {
