@@ -2,10 +2,7 @@ const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-//app.disableHardwareAcceleration()
-//app.commandLine.appendSwitch('disable-gpu-compositing')
-
-app.setAppUserModelId('com.example.myapp'); 
+app.setAppUserModelId('com.tommy0412.slavid'); 
 
 const NODE_SCRIPT_PATH = path.join(__dirname, 'dist', 'nodejs', 'index.js');
 
@@ -25,8 +22,8 @@ const isExternal = url => isWeb(url) && new URL(url).origin !== APP_ORIGIN;
 
 function openExternalWindow(url) {
     const win = new BrowserWindow({
-        width: 1000,
-        height: 700,
+        width: 800,
+        height: 600,
         backgroundColor: '#2e3440',
         autoHideMenuBar: true,
         webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
@@ -35,7 +32,6 @@ function openExternalWindow(url) {
 }
 
 app.on('web-contents-created', (event, contents) => {
-    // target="_blank" and window.open()
     contents.setWindowOpenHandler(({ url }) => {
         if (isExternal(url)) {
             openExternalWindow(url);
@@ -44,7 +40,6 @@ app.on('web-contents-created', (event, contents) => {
         return { action: 'allow' };
     });
 
-    // normal link clicks inside your app
     contents.on('will-navigate', (e, url) => {
         if (contents.getURL().startsWith(APP_ORIGIN) && isExternal(url)) {
             e.preventDefault();
@@ -63,7 +58,7 @@ function createMainWindow() {
         webPreferences: {
             nodeIntegration: false, 
             contextIsolation: true, 
-            webSecurity: false,            
+            webSecurity: true,            
         }
     });
 

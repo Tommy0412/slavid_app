@@ -18,6 +18,7 @@ try {
 }
 var PORT = process.env.PORT || 4000;
 var BASE_URL = b64d("aHR0cHM6Ly93d3cuZmlsbW92aXBsZXguY29t==");
+var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36";
 var BASE_URL_GLEDAJ = b64d("aHR0cHM6Ly9nbGVkYWpkb21hY2UuY29t");
 var NEW_IFRAME_BASE = `/player?url=`;
 function b64d(s) { return Buffer.from(s, "base64").toString("utf8"); }
@@ -34,7 +35,7 @@ function fetchWithTimeout(url, opts = {}, timeoutMs = 30000, extraSignal = null)
       .catch(err => { cleanup(); if (ctrl.signal.aborted && !(extraSignal && extraSignal.aborted)) reject(new Error("fetch timeout")); else reject(err); });
   });
 }
-function httpsGet(urlStr, headers) {
+function httpsGet(urlStr, headers, method = "GET", body = null) {
   return new Promise(function (resolve, reject) {
     var u = new URL(urlStr);
     dns.resolve4(u.hostname, function (err, addrs) {
@@ -45,7 +46,7 @@ function httpsGet(urlStr, headers) {
         {
           hostname: addrs[0],
           path: u.pathname + u.search,
-          method: "GET",
+          method: method,
           headers: Object.assign({ Host: u.hostname }, headers),
           servername: u.hostname,
           family: 4,
@@ -63,6 +64,7 @@ function httpsGet(urlStr, headers) {
       req.on("error", function (e) {
         reject(e);
       });
+      if (body) req.write(body);
       req.end();
     });
   });
@@ -662,6 +664,7 @@ function renderWatchPage({
             </iframe>
            </div>` : `<p class="text-center text-red-400 py-10">${message || (isSeries ? "Epizoda nije prona\u0111ena." : "Film nije prona\u0111en.")}</p>`;
   let movieInfoSection = "";
+  console.log(movieDetails);
   if (movieDetails && movieDetails.title) {
     const posterImg = movieDetails.poster ? `<img src="/image-proxy?url=${encodeURIComponent(movieDetails.poster)}" alt="${escapeHtml(movieDetails.title)}" class="w-full h-full object-cover">` : `<div class="w-full h-full bg-gray-800 flex items-center justify-center"><span class="text-4xl text-gray-600">\u{1F3AC}</span></div>`;
     const genresHtml = movieDetails.genres.length ? movieDetails.genres.map((g) => `<span class="px-2 py-1 bg-gray-700 rounded text-xs">${escapeHtml(g)}</span>`).join("") : "";
@@ -844,9 +847,28 @@ function renderWatchPage({
 </html>`;
 }
 function buildHlsPlayerMarkup(src, pageurl, season = "", episode = "", options = {}) {
+  const { movieDetails = {} } = options;
   const safePageUrl = pageurl || "default-video-key";
   const containerId = `player-container-${Date.now().toString(36)}`;
   const playerId = `jw-inner-${Date.now().toString(36)}`;
+  
+  const movieDetailsHtml = movieDetails && (movieDetails.title || movieDetails.poster || movieDetails.genres?.length || movieDetails.rating || movieDetails.duration) ? `
+    <div class="movie-details mb-4">
+      ${movieDetails.poster ? `<img src="/image-proxy?url=${encodeURIComponent(movieDetails.poster)}" alt="${escapeHtml(movieDetails.title || '')}" class="movie-poster w-32 h-48 object-cover rounded-lg shadow-lg float-left mr-4 mb-2" />` : ''}
+      <div class="movie-info">
+        ${movieDetails.title ? `<h1 class="text-2xl sm:text-3xl font-bold text-white mb-1">${escapeHtml(movieDetails.title)}</h1>` : ''}
+        ${movieDetails.year ? `<span class="text-gray-400 text-sm">${movieDetails.year}</span>` : ''}
+        ${movieDetails.genres?.length ? `<span class="text-gray-500 text-sm ml-2">${movieDetails.genres.join(', ')}</span>` : ''}
+        ${movieDetails.rating ? `<span class="text-yellow-400 text-sm font-bold ml-2">${movieDetails.rating}</span>` : ''}
+        ${movieDetails.duration ? `<span class="text-gray-500 text-sm ml-2">${movieDetails.duration}</span>` : ''}
+        ${movieDetails.directors?.length ? `<p class="text-sm text-gray-300 mt-1"><strong>Režija:</strong> ${movieDetails.directors.join(', ')}</p>` : ''}
+        ${movieDetails.actors?.length ? `<p class="text-sm text-gray-300 mt-1"><strong>Glumci:</strong> ${movieDetails.actors.join(', ')}</p>` : ''}
+        ${movieDetails.description ? `<p class="text-sm text-gray-300 mt-2 leading-relaxed">${escapeHtml(movieDetails.description)}</p>` : ''}
+      </div>
+      <div style="clear: both;"></div>
+    </div>
+  ` : '';
+  
   const chromeCss = options.chrome ? `
         body, html { background-color: #0f172a; color: #f1f5f9; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; display: block; height: auto; min-height: 100vh; overflow-y: auto; }
         .page { width: 100%; max-width: 900px; margin: 0 auto; padding: 20px; box-sizing: border-box; }
@@ -858,46 +880,19 @@ function buildHlsPlayerMarkup(src, pageurl, season = "", episode = "", options =
     ` : "";
   const controlsMarkup = options.chrome ? `<div class="controls"><a href="javascript:history.back()" class="back-link" id="bt-back" tabindex="0">\u2190 Nazad</a><button class="refresh-btn" onclick="location.reload()" tabindex="0">\u{1F504} Osvje\u017Ei</button></div>` : "";
   const focusScript = options.chrome ? `<script>window.addEventListener('load', () => { const b = document.getElementById('bt-back'); if (b) b.focus(); });</script>` : "";
-  return `<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
-        body, html { margin: 0; padding: 0; background-color: #000; height: 100%; width: 100%; display: flex; flex-direction: column; font-family: sans-serif; overflow: hidden; }
-        #${containerId} { width: 100%; height: 100%; position: relative; background: #000; display: flex; align-items: center; justify-content: center; }
-        #${playerId} { width: 100% !important; height: 100% !important; }
-        #resume-modal {
-            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-            z-index: 1000; background: rgba(20, 20, 20, 0.95); color: white; padding: 40px;
-            border-radius: 8px; text-align: center; border: 1px solid #444; display: none;
-            box-shadow: 0 0 50px rgba(0,0,0,1); min-width: 400px;
-        }
-        .modal-buttons { margin-top: 25px; display: flex; gap: 20px; justify-content: center; }
-        .btn-resume { background: #e50914; color: white; border: none; padding: 15px 30px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 1.2rem; }
-        .btn-start-over { background: #444; color: white; border: none; padding: 15px 30px; border-radius: 4px; cursor: pointer; font-size: 1.2rem; }
-        .tv-focusable:focus { outline: 4px solid white; transform: scale(1.05); transition: 0.2s; }
-        
-        /* Ensure the injected buttons don't have broken layout */
-        .jw-forward-injected { display: inline-flex !important; align-items: center; justify-content: center; }
-        ${chromeCss}
-    </style>
-</head>
-<body>
-    ${options.chrome ? `<div class="page">${controlsMarkup}<div class="player-frame">` : ""}
-    <div id="${containerId}">
-        <div id="resume-modal">
-            <h3 style="font-size: 28px; margin: 0 0 15px 0;">Nastavi gledanje?</h3>
-            <p id="resume-text" style="color: #bcbcbc; margin: 0 0 25px 0; font-size: 18px;"></p>
-            <div class="modal-buttons">
+
+  if (options.embedOnly) {
+    return `<div id="${containerId}" style="width:100%;height:100%;position:relative;background:#000;">
+        <div id="resume-modal" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1000;background:rgba(20,20,20,0.95);color:white;padding:40px;border-radius:8px;text-align:center;border:1px solid #444;display:none;box-shadow:0 0 50px rgba(0,0,0,1);min-width:400px;">
+            <h3 style="font-size:28px;margin:0 0 15px 0;">Nastavi gledanje?</h3>
+            <p id="resume-text" style="color:#bcbcbc;margin:0 0 25px 0;font-size:18px;"></p>
+            <div class="modal-buttons" style="margin-top:25px;display:flex;gap:20px;justify-content:center;">
                 <button class="btn-resume tv-focusable" id="btn-resume">Nastavi</button>
                 <button class="btn-start-over tv-focusable" id="btn-start-over">Ispo\u010Detka</button>
             </div>
         </div>
-        <div id="${playerId}"></div>
+        <div id="${playerId}" style="width:100% !important;height:100% !important;"></div>
     </div>
-    ${options.chrome ? "</div></div>" : ""}
-
     <script>
         (() => {
             const config = {
@@ -1065,7 +1060,23 @@ function buildHlsPlayerMarkup(src, pageurl, season = "", episode = "", options =
                 jw.on('complete', () => localStorage.removeItem(config.storageKey));
             });
         })();
-    </script>
+    </script>`.trim();
+  }
+
+  const embed = buildHlsPlayerMarkup(src, pageurl, season, episode, { ...options, embedOnly: true });
+  return `<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+        .player-frame { width: 100%; height: 100%; position: relative; }
+        ${chromeCss}
+    </style>
+</head>
+<body>
+    ${options.chrome ? `${movieDetailsHtml}<div class="page">${controlsMarkup}<div class="player-frame">${embed}</div></div>` : `${movieDetailsHtml}${embed}`}
     ${focusScript}
 </body>
 </html>`.trim();
@@ -2000,6 +2011,12 @@ async function extractMovieDetails(html, upstreamUrl) {
       }
     }
     if (!details.description) {
+      const entryMatch = html.match(/<div[^>]*class=["'][^"']*\bentry\b[^"']*["'][^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i);
+      if (entryMatch) {
+        details.description = entryMatch[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+      }
+    }
+    if (!details.description) {
       const metaDescMatch = html.match(/<meta[^>]*name\s*=\s*["']description["'][^>]*content\s*=\s*["']([^"']+)["']/i);
       if (metaDescMatch) {
         details.description = metaDescMatch[1].trim();
@@ -2009,12 +2026,6 @@ async function extractMovieDetails(html, upstreamUrl) {
       const descMatch2 = html.match(/<div[^>]*class="des-text"[^>]*>([\s\S]*?)<\/div>/i);
       if (descMatch2) {
         details.description = descMatch2[1].replace(/<[^>]+>/g, "").trim();
-      }
-    }
-    if (!details.description) {
-      const entryMatch = html.match(/<div[^>]*class=["'][^"']*\bentry\b[^"']*["'][^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i);
-      if (entryMatch) {
-        details.description = entryMatch[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
       }
     }
     const genreLinksMatch = html.match(/href=["'][^"']*\/genre\/[^"']*["'][^>]*>([^<]+)<\/a>/gi);
@@ -2111,6 +2122,134 @@ async function extractMovieDetails(html, upstreamUrl) {
     const viewsMatch = html.match(/👁\s*([\d.,]+)\s*Pregleda/i);
     if (viewsMatch) {
       details.views = viewsMatch[1];
+    }
+    // gledajdomace.com specific extraction
+    if (!details.title) {
+      const gdTitleMatch = html.match(/<h2[^>]*class="[^"]*title[^"]*"[^>]*>([\s\S]*?)<\/h2>/i);
+      if (gdTitleMatch) {
+        details.title = gdTitleMatch[1].replace(/<[^>]+>/g, "").trim();
+      }
+    }
+    if (!details.year) {
+      const gdYearMatch = html.match(/<span[^>]*class="[^"]*op7[^"]*"[^>]*>\s*(\d{4})\s*<\/span>/i);
+      if (gdYearMatch) {
+        details.year = gdYearMatch[1];
+      }
+    }
+    if (!details.genres.length) {
+      const gdGenreMatches = html.match(/<a[^>]*href=["'][^"']*\/category\/[^"']*["'][^>]*>([^<]+)<\/a>/gi);
+      if (gdGenreMatches) {
+        details.genres = gdGenreMatches.map((g) => g.replace(/<[^>]+>/g, "").trim()).slice(0, 5);
+      }
+    }
+    if (!details.poster) {
+      const gdPosterMatch = html.match(/<figure[^>]*class="[^"]*pstr[^"]*"[^>]*>[\s\S]*?<img[^>]*src\s*=\s*["']([^"']+)["']/i);
+      if (gdPosterMatch) {
+        details.poster = gdPosterMatch[1];
+      }
+    }
+    if (!details.poster) {
+      const gdPosterMatch2 = html.match(/<img[^>]*src\s*=\s*["']([^"']*\/wp-content\/uploads[^"']+)["']/i);
+      if (gdPosterMatch2) {
+        details.poster = gdPosterMatch2[1];
+      }
+    }
+    if (!details.description) {
+      const gdDescMatch = html.match(/<div[^>]*class="entry[^"]*"[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i);
+      if (gdDescMatch) {
+        details.description = gdDescMatch[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+      }
+    }
+    if (!details.actors.length) {
+      const gdActorMatches = html.match(/<div class="cast[^"]*"[\s\S]*?<a[^>]*aria-label="([^"]+)"[^>]*>/gi);
+      if (gdActorMatches) {
+        details.actors = gdActorMatches.map((a) => {
+          const nameMatch = a.match(/aria-label="([^"]+)"/);
+          return nameMatch ? nameMatch[1].trim() : "";
+        }).filter((a) => a.length > 0).slice(0, 10);
+      }
+    }
+    if (!details.rating) {
+      const gdRatingMatch = html.match(/<li[^>]*class="[^"]*fa-fire[^"]*"[^>]*>\s*<span[^>]*class="db tvw"\s*>([\d.]+)<\/span>/i);
+      if (gdRatingMatch) {
+        details.rating = gdRatingMatch[1];
+      }
+    }
+    if (!details.duration) {
+      const gdDurationMatch = html.match(/<li[^>]*class="[^"]*fa-clock[^"]*"[^>]*>\s*<span[^>]*class="db tvw"\s*>([\dhm ]+)<\/span>/i);
+      if (gdDurationMatch) {
+        details.duration = gdDurationMatch[1].replace(/\s+/g, " ").trim();
+      }
+    }
+    // videoteka.com specific extraction
+    if (!details.title) {
+      const vtTitleMatch = html.match(/<h1[^>]*class="entry-title"[^>]*>([\s\S]*?)<\/h1>/i);
+      if (vtTitleMatch) {
+        details.title = vtTitleMatch[1].replace(/<[^>]+>/g, "").replace(/ - Online sa Prevodom/i, "").trim();
+      }
+    }
+    if (!details.year) {
+      const vtYearMatch = html.match(/<span[^>]*class="year[^"]*"[^>]*>\s*(\d{4})\s*<\/span>/i);
+      if (vtYearMatch) {
+        details.year = vtYearMatch[1];
+      }
+    }
+    if (!details.genres.length) {
+      const vtGenreMatch = html.match(/<span[^>]*class="genres"[^>]*>([\s\S]*?)<\/span>/i);
+      if (vtGenreMatch) {
+        const genreLinks = vtGenreMatch[1].match(/<a[^>]*>([^<]+)<\/a>/gi);
+        if (genreLinks) {
+          details.genres = genreLinks.map((g) => g.replace(/<[^>]+>/g, "").trim()).slice(0, 5);
+        }
+      }
+    }
+    if (!details.poster) {
+      const vtPosterMatch = html.match(/<div[^>]*class="post-thumbnail"[^>]*>[\s\S]*?<img[^>]*src\s*=\s*["']([^"']+)["']/i);
+      if (vtPosterMatch) {
+        details.poster = vtPosterMatch[1];
+      }
+    }
+    if (!details.poster) {
+      const vtPosterMatch2 = html.match(/<img[^>]*src\s*=\s*["']([^"']*\/wp-content\/uploads[^"']+)["']/i);
+      if (vtPosterMatch2) {
+        details.poster = vtPosterMatch2[1];
+      }
+    }
+    if (!details.description) {
+      const vtDescMatch = html.match(/<div[^>]*class="description"[^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i);
+      if (vtDescMatch) {
+        details.description = vtDescMatch[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+      }
+    }
+    if (!details.actors.length) {
+      const vtActorMatches = html.match(/<p[^>]*class="loadactor"[^>]*>([\s\S]*?)<\/p>/i);
+      if (vtActorMatches) {
+        const actorLinks = vtActorMatches[1].match(/<a[^>]*>([^<]+)<\/a>/gi);
+        if (actorLinks) {
+          details.actors = actorLinks.map((a) => a.replace(/<[^>]+>/g, "").trim()).slice(0, 10);
+        }
+      }
+    }
+    if (!details.directors.length) {
+      const vtDirectorMatch = html.match(/<li[^>]*>\s*<span[^>]*>Direktor<\/span>\s*<p[^>]*>([\s\S]*?)<\/p>/i);
+      if (vtDirectorMatch) {
+        const directorLinks = vtDirectorMatch[1].match(/<a[^>]*>([^<]+)<\/a>/gi);
+        if (directorLinks) {
+          details.directors = directorLinks.map((d) => d.replace(/<[^>]+>/g, "").trim());
+        }
+      }
+    }
+    if (!details.rating) {
+      const vtRatingMatch = html.match(/<span[^>]*class="vote[^"]*"[^>]*>\s*<span[^>]*class="num"\s*>([\d.]+)<\/span>/i);
+      if (vtRatingMatch) {
+        details.rating = vtRatingMatch[1];
+      }
+    }
+    if (!details.duration) {
+      const vtDurationMatch = html.match(/<span[^>]*class="duration[^"]*"[^>]*>\s*([\dhm ]+)<\/span>/i);
+      if (vtDurationMatch) {
+        details.duration = vtDurationMatch[1].replace(/\s+/g, " ").trim();
+      }
     }
     const taglineMatch = html.match(/<p[^>]*class=["'][^"']*tagline[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
     if (taglineMatch) {
@@ -2241,7 +2380,18 @@ function parseVideotekaSeasons(html) {
     }
     // Parse total season count from the page (e.g. "<span>2</span> Sezone")
     const seasonCountMatch = html.match(/<span[^>]*class="seasons"[^>]*>\s*<span[^>]*>(\d+)<\/span>\s*Sezone/i);
-    const totalSeasons = seasonCountMatch ? parseInt(seasonCountMatch[1], 10) : Object.keys(seasons).length;
+    let totalSeasons = seasonCountMatch ? parseInt(seasonCountMatch[1], 10) : 0;
+    // The season dropdown (<a data-season="N">) is the most reliable source of all seasons
+    const dropdownRegex = /data-season=["'](\d+)["']/gi;
+    let dm;
+    while ((dm = dropdownRegex.exec(html || "")) !== null) {
+      const n = parseInt(dm[1], 10);
+      if (n > 0) {
+        if (!seasons[n]) seasons[n] = {};
+        if (n > totalSeasons) totalSeasons = n;
+      }
+    }
+    totalSeasons = Math.max(totalSeasons, ...Object.keys(seasons).map(Number), 0);
     // Ensure all seasons from 1 to totalSeasons exist (even if empty)
     for (let s = 1; s <= totalSeasons; s++) {
       if (!seasons[s]) seasons[s] = {};
@@ -2252,7 +2402,26 @@ function parseVideotekaSeasons(html) {
     return null;
   }
 }
-function generateVideotekaSeriesWatchPage({ upstreamUrl, seasons, selectedSeason, selectedEpisode, movieDetails, message }) {
+async function fetchVideotekaSeasonEpisodes(pageHtml, referer, seasonNum) {
+  try {
+    const postIdMatch = (pageHtml || "").match(/postid-(\d+)/);
+    const nonceMatch = (pageHtml || "").match(/"nonce":"([^"]+)"/);
+    if (!postIdMatch || !nonceMatch) return null;
+    const ajaxBuf = await httpsGet(b64d("aHR0cHM6Ly92aWRlb3Rla2EuaW5mby93cC1hZG1pbi9hZG1pbi1hamF4LnBocA=="), {
+      "User-Agent": UA,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "X-WP-Nonce": nonceMatch[1],
+      "Referer": referer
+    }, "POST", `action=action_select_season&season=${seasonNum}&post=${postIdMatch[1]}&_wpnonce=${nonceMatch[1]}`);
+    if (!ajaxBuf) return null;
+    const parsed = parseVideotekaSeasons(ajaxBuf.toString("utf8"));
+    return parsed && parsed[seasonNum] && Object.keys(parsed[seasonNum]).length ? parsed[seasonNum] : null;
+  } catch (err) {
+    console.error("Failed to fetch season episodes via AJAX:", err.message);
+    return null;
+  }
+}
+function generateVideotekaSeriesWatchPage({ upstreamUrl, seasons, selectedSeason, selectedEpisode, movieDetails, message, playerEmbed }) {
   const seasonNumbers = Object.keys(seasons || {}).map(Number).sort((a, b) => a - b);
   const episodes = seasons?.[selectedSeason] || {};
   const episodeNumbers = Object.keys(episodes).map(Number).sort((a, b) => a - b);
@@ -2268,7 +2437,7 @@ function generateVideotekaSeriesWatchPage({ upstreamUrl, seasons, selectedSeason
   const episodeGrid = episodeNumbers.map((num) => {
     const ep = episodes[num];
     return `
-        <a href="/videoteka/watch?url=${encodeURIComponent(ep.href)}&season=${ep.season}&episode=${ep.episode}" 
+        <a href="/videoteka/watch?url=${encodeURIComponent(upstreamUrl)}&season=${ep.season}&episode=${ep.episode}" 
            class="block group">
             <div class="relative aspect-[2/3] rounded-xl overflow-hidden bg-gray-light mb-2 shadow-lg hover:shadow-primary/50 transition-shadow">
                 <img src="${ep.thumb ? `/image-proxy?url=${encodeURIComponent(ep.thumb)}` : "data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 300%22><rect fill=%22%23242230%22 width=%22200%22 height=%22300%22/><text x=%22100%22 y=%22150%22 text-anchor=%22middle%22 fill=%22%2394a3b8%22 font-family=%22sans-serif%22 font-size=%2216%22>Nema+Slike</text></svg>"}" 
@@ -2304,6 +2473,15 @@ function generateVideotekaSeriesWatchPage({ upstreamUrl, seasons, selectedSeason
 </head>
 <body class="antialiased">
     <div class="container mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-6">
+        ${playerEmbed ? `
+        <div class="mb-8">
+            <div class="bg-gray-dark rounded-2xl shadow-2xl p-2 border border-gray-border">
+                <div class="relative aspect-[16/9] rounded-xl overflow-hidden bg-black">
+                    ${playerEmbed}
+                </div>
+            </div>
+        </div>
+        ` : ''}
         <header class="mb-8">
             <div class="bg-gray-dark rounded-2xl shadow-2xl p-6 sm:p-8 border border-gray-border">
                 <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
@@ -2318,6 +2496,8 @@ function generateVideotekaSeriesWatchPage({ upstreamUrl, seasons, selectedSeason
                             ${movieDetails?.genres?.map(g => `<span class="px-3 py-1 bg-gray-light border border-gray-border rounded-full text-sm text-gray-300">${escapeHtml(g)}</span>`).join('') || ''}
                             ${movieDetails?.rating ? `<span class="flex items-center gap-1 bg-primary/10 text-primary px-3 py-1 rounded-full text-sm font-bold"><i class="fa fa-star"></i> ${movieDetails.rating}</span>` : ''}
                             ${movieDetails?.duration ? `<span class="flex items-center gap-1 text-gray-400 text-sm"><i class="fa fa-clock"></i> ${movieDetails.duration}</span>` : ''}
+                            ${movieDetails?.director ? `<span class="flex items-center gap-1 text-gray-400 text-sm"><i class="fa fa-user-tie"></i> ${escapeHtml(movieDetails.director)}</span>` : ''}
+                            ${movieDetails?.actors ? `<span class="flex items-center gap-1 text-gray-400 text-sm"><i class="fa fa-users"></i> ${escapeHtml(movieDetails.actors)}</span>` : ''}
                         </div>
                     </div>
                     <div class="flex gap-3 w-full sm:w-auto">
@@ -2521,7 +2701,6 @@ async function handleWatch(req, res, urlObj) {
     return;
   }
   const upstreamUrl = new URL(upstreamParam).toString();
-  // Direct Abyss URL handling (e.g. filmoviplex.com/?v=...)
   if (isFilmoviplexAbyssUrl(upstreamUrl)) {
     const resolved = await resolveAbyssEmbed(req, upstreamUrl, upstreamUrl, null, null, { chrome: true });
     const out = renderWatchPage({
@@ -4925,31 +5104,34 @@ var server = http.createServer(async (req, res) => {
           const selectedSeason = seasonParam ? parseInt(seasonParam, 10) : (seasonNumbers[0] || 1);
           const selectedEpisode = episodeParam ? parseInt(episodeParam, 10) : 1;
           let seasonHtml = pageHtml || "";
-          // Fetch season-specific episodes via AJAX when a non-first season is requested
           if (seasonParam && parseInt(seasonParam, 10) !== seasonNumbers[0]) {
             const postIdMatch = pageHtml.match(/postid-(\d+)/);
             const nonceMatch = pageHtml.match(/"nonce":"([^"]+)"/);
             const postId = postIdMatch ? postIdMatch[1] : "";
             const nonce = nonceMatch ? nonceMatch[1] : "";
             if (postId && nonce) {
+              //console.log(`[VT AJAX] Fetching season ${seasonParam}, postId=${postId}, nonce=${nonce}`);
               try {
-                const ajaxRes = await fetchWithTimeout(b64d("aHR0cHM6Ly92aWRlb3Rla2EuaW5mby93cC1hZG1pbi9hZG1pbi1hamF4LnBocA=="), {
-                  method: "POST",
-                  headers: {
-                    "User-Agent": UA,
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "X-WP-Nonce": nonce,
-                    "Referer": movieUrl
-                  },
-                  body: `action=action_select_season&season=${seasonParam}&post=${postId}&_wpnonce=${nonce}`
-                }, 30000);
-                if (ajaxRes.ok) {
-                  const ajaxHtml = await ajaxRes.text();
+                const ajaxBuf = await httpsGet(b64d("aHR0cHM6Ly92aWRlb3Rla2EuaW5mby93cC1hZG1pbi9hZG1pbi1hamF4LnBocA=="), {
+                  "User-Agent": UA,
+                  "Content-Type": "application/x-www-form-urlencoded",
+                  "X-WP-Nonce": nonce,
+                  "Referer": movieUrl
+                }, "POST", `action=action_select_season&season=${seasonParam}&post=${postId}&_wpnonce=${nonce}`);
+                if (ajaxBuf) {
+                  const ajaxHtml = ajaxBuf.toString("utf8");
+                  //console.log(`[VT AJAX] Got ${ajaxHtml.length} bytes, has 2x1: ${ajaxHtml.includes('2x1')}, has num-epi: ${(ajaxHtml.match(/num-epi/g) || []).length}`);
                   const ajaxSeasons = parseVideotekaSeasons(ajaxHtml || "");
+                  //console.log(`[VT AJAX] Parsed seasons:`, Object.keys(ajaxSeasons || {}));
                   if (ajaxSeasons && ajaxSeasons[selectedSeason]) {
                     seasons[selectedSeason] = ajaxSeasons[selectedSeason];
                     seasonHtml = ajaxHtml;
+                    //console.log(`[VT AJAX] Set season ${selectedSeason} with ${Object.keys(ajaxSeasons[selectedSeason] || {}).length} episodes`);
+                  } else {
+                    //console.log(`[VT AJAX] Season ${selectedSeason} not found in parsed seasons`);
                   }
+                } else {
+                  //console.log(`[VT AJAX] ajaxBuf is empty`);
                 }
               } catch (err) {
                 console.error("Failed to fetch season via AJAX:", err.message);
@@ -4968,64 +5150,115 @@ var server = http.createServer(async (req, res) => {
         }
         let targetUrl = movieUrl;
         let episodeHtml = pageHtml || "";
+        const movieDetails = await extractMovieDetails(pageHtml || episodeHtml || "", targetUrl);
         if (seasonParam && episodeParam) {
           const epLink = findVideotekaEpisodeLink(pageHtml, seasonParam, episodeParam);
-          if (epLink) {
+          if (!epLink) {
+            // Episode link not found on main page (e.g., season 2 loaded via AJAX).
+            // Fetch season-specific page via AJAX to find the episode link.
+            const postIdMatch = pageHtml.match(/postid-(\d+)/);
+            const nonceMatch = pageHtml.match(/"nonce":"([^"]+)"/);
+            const postId = postIdMatch ? postIdMatch[1] : "";
+            const nonce = nonceMatch ? nonceMatch[1] : "";
+            if (postId && nonce) {
+              try {
+                const ajaxBuf = await httpsGet(b64d("aHR0cHM6Ly92aWRlb3Rla2EuaW5mby93cC1hZG1pbi9hZG1pbi1hamF4LnBocA=="), {
+                  "User-Agent": UA,
+                  "Content-Type": "application/x-www-form-urlencoded",
+                  "X-WP-Nonce": nonce,
+                  "Referer": movieUrl
+                }, "POST", `action=action_select_season&season=${seasonParam}&post=${postId}&_wpnonce=${nonce}`);
+                if (ajaxBuf) {
+                  const ajaxHtml = ajaxBuf.toString("utf8");
+                  const epLink2 = findVideotekaEpisodeLink(ajaxHtml, seasonParam, episodeParam);
+                  if (epLink2) {
+                    targetUrl = epLink2;
+                    episodeHtml = await fetchHtml(epLink2) || "";
+                  }
+                }
+              } catch (err) {
+                console.error("Failed to fetch season via AJAX:", err.message);
+              }
+            }
+          } else {
             targetUrl = epLink;
             episodeHtml = await fetchHtml(epLink) || "";
           }
         }
-        let htmlResponse = "";
-        const iframeUrls = collectIframeUrls(episodeHtml || "", targetUrl);
-        const n1mwqUrls = iframeUrls.filter((u) => isN1mwqUrl(u) || isVideotekaWrapperUrl(u));
-        const ordered = [
-          ...n1mwqUrls.filter((u) => isVideotekaWrapperUrl(u)),
-          ...n1mwqUrls.filter((u) => isByseResolvableUrl(u) && !isVideotekaWrapperUrl(u))
-        ];
-        const realUrls = [];
-        let resolved = false;
-        for (const candidate of ordered) {
-          const realUrl = await unwrapGledajIframeUrl(candidate, targetUrl);
-          if (realUrl && !realUrls.includes(realUrl)) realUrls.push(realUrl);
-          if (!isByseResolvableUrl(realUrl)) continue;
-          const byse = new Byse();
-          const hlsStreamUrl = await byse.getMediaUrl(realUrl, targetUrl);
-          if (!hlsStreamUrl) continue;
-          const originHeader = byse.lastTargetRef ? new URL(byse.lastTargetRef).origin : new URL(realUrl).origin;
-          const headerBundle = [
-            `Referer=${byse.lastTargetRef || realUrl}`,
-            `Origin=${originHeader}`,
-            `User-Agent=${byse.userAgent}`
+        // Make sure the selected season has its episode list (non-first seasons are only available via AJAX)
+        if (isSeries && seasonParam) {
+          const selN = parseInt(seasonParam, 10);
+          if (!seasons[selN] || Object.keys(seasons[selN]).length === 0) {
+            const eps = await fetchVideotekaSeasonEpisodes(pageHtml, movieUrl, selN);
+            if (eps) seasons[selN] = eps;
+          }
+        }
+        // Always render series watch page with details; if season+episode specified, show player inline
+        if ((seasonParam && episodeParam) || !isSeries) {
+          // Try to resolve media URL for this episode / movie
+          const iframeUrls = collectIframeUrls(episodeHtml || "", targetUrl);
+          const n1mwqUrls = iframeUrls.filter((u) => isN1mwqUrl(u) || isVideotekaWrapperUrl(u));
+          const ordered = [
+            ...n1mwqUrls.filter((u) => isVideotekaWrapperUrl(u)),
+            ...n1mwqUrls.filter((u) => isByseResolvableUrl(u) && !isVideotekaWrapperUrl(u))
           ];
-          if (targetUrl) {
-            const parent = new URL(targetUrl).hostname || "";
-            const parentHost = parent.startsWith("www.") ? parent.slice(4) : parent;
-            headerBundle.push(`X-Embed-Origin=${parentHost}`);
-            headerBundle.push(`X-Embed-Referer=${targetUrl}`);
+          const realUrls = [];
+          let hlsUrl = null;
+          for (const candidate of ordered) {
+            const realUrl = await unwrapGledajIframeUrl(candidate, targetUrl);
+            if (realUrl && !realUrls.includes(realUrl)) realUrls.push(realUrl);
+            if (!isByseResolvableUrl(realUrl)) continue;
+            const byse = new Byse();
+            const hlsStreamUrl = await byse.getMediaUrl(realUrl, targetUrl);
+            if (!hlsStreamUrl) continue;
+            const originHeader = byse.lastTargetRef ? new URL(byse.lastTargetRef).origin : new URL(realUrl).origin;
+            const headerBundle = [
+              `Referer=${byse.lastTargetRef || realUrl}`,
+              `Origin=${originHeader}`,
+              `User-Agent=${byse.userAgent}`
+            ];
+            if (targetUrl) {
+              const parent = new URL(targetUrl).hostname || "";
+              const parentHost = parent.startsWith("www.") ? parent.slice(4) : parent;
+              headerBundle.push(`X-Embed-Origin=${parentHost}`);
+              headerBundle.push(`X-Embed-Referer=${targetUrl}`);
+            }
+            headerBundle.push(`X-Embed-Parent=${realUrl}`);
+            const headerBundleStr = headerBundle.join("|");
+            const origin = getServerOrigin(req);
+            const proxyUrl = `${origin.endsWith("/") ? origin : origin + "/"}hls_proxy`;
+            const encodedHeaders = Buffer.from(headerBundleStr, "utf8").toString("base64");
+            hlsUrl = `${proxyUrl}?url=${encodeURIComponent(hlsStreamUrl)}`;
+            if (encodedHeaders) {
+              hlsUrl += `&data=${encodeURIComponent(encodedHeaders)}`;
+            }
+            break;
           }
-          headerBundle.push(`X-Embed-Parent=${realUrl}`);
-          const headerBundleStr = headerBundle.join("|");
-          const origin = getServerOrigin(req);
-          const proxyUrl = `${origin.endsWith("/") ? origin : origin + "/"}hls_proxy`;
-          const encodedHeaders = Buffer.from(headerBundleStr, "utf8").toString("base64");
-          let hlsUrl = `${proxyUrl}?url=${encodeURIComponent(hlsStreamUrl)}`;
-          if (encodedHeaders) {
-            hlsUrl += `&data=${encodeURIComponent(encodedHeaders)}`;
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          const playerEmbedHtml = hlsUrl ? buildHlsPlayerMarkup(hlsUrl, targetUrl, seasonParam, episodeParam, { chrome: true, movieDetails }) : null;
+          const failMessage = hlsUrl ? null : "Video iframe not found or could not be resolved.";
+          if (!isSeries) {
+            res.end(renderWatchPage({
+              upstreamUrl: movieUrl,
+              isSeries: false,
+              iframeUrl: null,
+              playerEmbed: playerEmbedHtml,
+              message: failMessage,
+              movieDetails: extractMovieDetails(pageHtml || "", movieUrl)
+            }));
+            return;
           }
-          htmlResponse = buildHlsPlayerMarkup(hlsUrl, targetUrl, seasonParam, episodeParam, { chrome: true });
-          resolved = true;
-          break;
+          res.end(generateVideotekaSeriesWatchPage({
+            upstreamUrl: movieUrl,
+            seasons,
+            selectedSeason: parseInt(seasonParam, 10),
+            selectedEpisode: parseInt(episodeParam, 10),
+            movieDetails: extractMovieDetails(pageHtml || "", movieUrl),
+            playerEmbed: playerEmbedHtml,
+            message: failMessage
+          }));
+          return;
         }
-        if (!resolved) {
-          const n1mwqFallback = realUrls.find((u) => isN1mwqUrl(u)) || n1mwqUrls.find((u) => isN1mwqUrl(u)) || "";
-          if (n1mwqFallback) {
-            htmlResponse = generateIframePlayerMarkup(n1mwqFallback, seasonParam, episodeParam);
-          } else {
-            htmlResponse = buildWatchErrorMarkup("Video iframe not found or could not be resolved.");
-          }
-        }
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(htmlResponse);
       } catch (error) {
         console.error("Error extracting videoteka video:", error);
         res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
