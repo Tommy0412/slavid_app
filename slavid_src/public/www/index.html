@@ -31,7 +31,9 @@
             overflow-x: hidden;
         }
 
-        .title-font { font-family: 'Oswald', sans-serif; }
+        .title-font {
+            font-family: 'Oswald', sans-serif;
+        }
 
         /* TV Focus Styles */
         .tv-focusable {
@@ -42,7 +44,8 @@
 
         .tv-focusable:focus {
             transform: scale(1.05);
-            border-color: #DAA520 !important; /* Gold border on focus */
+            border-color: #DAA520 !important;
+            /* Gold border on focus */
             background-color: rgba(139, 0, 0, 0.2) !important;
             box-shadow: 0 0 30px rgba(218, 165, 32, 0.4);
         }
@@ -53,27 +56,46 @@
             overflow: hidden;
         }
 
-        .pulse { animation: pulse 2s infinite; }
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+
         @keyframes pulse {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.1); }
+
+            0%,
+            100% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.1);
+            }
         }
 
         .movie-reel {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
             background-image:
                 radial-gradient(circle at 25% 25%, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
                 radial-gradient(circle at 75% 75%, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-            background-size: 40px 40px; z-index: -1;
+            background-size: 40px 40px;
+            z-index: -1;
         }
     </style>
 </head>
 
 <body class="text-white">
-    <div id="updateBox" class="hidden p-4 border-2 border-cinema-red bg-cinema-dark text-white mb-8 rounded-lg tv-focusable" tabindex="1">
+    <div id="updateBox"
+        class="hidden p-4 border-2 border-cinema-red bg-cinema-dark text-white mb-8 rounded-lg tv-focusable"
+        tabindex="1">
         <p class="text-cinema-gold font-bold">Nova Verzija Dostupna!</p>
-        <p class="text-sm text-gray-400">Trenutna: <span id="localVer"></span> | Najnovija: <span id="remoteVer"></span></p>
-        <a id="downloadLink" href="#" target="_blank" class="block mt-2 text-cinema-red font-bold hover:text-cinema-gold underline">Download</a>
+        <p class="text-sm text-gray-400">Trenutna: <span id="localVer"></span> | Najnovija: <span id="remoteVer"></span>
+        </p>
+        <a id="downloadLink" href="#" target="_blank"
+            class="block mt-2 text-cinema-red font-bold hover:text-cinema-gold underline">Download</a>
     </div>
 
     <div class="movie-reel"></div>
@@ -88,26 +110,34 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
 
-            <a href="/filmoviplex" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="3">
+            <a href="/filmoviplex"
+                class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between"
+                tabindex="3">
                 <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-clapperboard"></i></div>
                 <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Server 1</h2>
                 <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
             </a>
 
 
-            <a href="/videoteka" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="3">
+            <a href="/videoteka"
+                class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between"
+                tabindex="3">
                 <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-clapperboard"></i></div>
                 <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Server 2</h2>
                 <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
             </a>
 
-            <a href="/balkanteka" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="5">
+            <a href="/balkanteka"
+                class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between"
+                tabindex="5">
                 <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-tv"></i></div>
                 <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Domaće Serije</h2>
                 <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
             </a>
 
-            <a href="/gledajonline" class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between" tabindex="6">
+            <a href="/gledajonline"
+                class="card tv-focusable bg-cinema-dark bg-opacity-80 border border-cinema-red p-6 flex flex-col items-center text-center justify-between"
+                tabindex="6">
                 <div class="card-icon text-4xl text-cinema-red mb-4 pulse"><i class="fas fa-film"></i></div>
                 <h2 class="title-font text-xl font-bold mb-4 text-cinema-gold">Domaći Filmovi</h2>
                 <div class="w-full py-2 bg-cinema-red text-white font-bold rounded">Otvori</div>
@@ -118,14 +148,75 @@
         <div class="text-center space-y-6">
             <p class="text-gray-400">Kontakt i Podrška</p>
             <div class="flex flex-wrap justify-center gap-4">
-                <a href="https://slavideo.chatango.com/" class="tv-focusable px-8 py-3 bg-cinema-dark border border-cinema-red text-white font-bold rounded-lg" tabindex="7">Chat</a>
-                <a href="https://t.me/Tommy0412" class="tv-focusable px-8 py-3 bg-cinema-dark border border-cinema-red text-white font-bold rounded-lg" tabindex="8">Telegram</a>
-                <a href="https://ko-fi.com/embedsito" class="tv-focusable px-8 py-3 bg-cinema-red text-white font-bold rounded-lg" tabindex="9">Doniraj ❤️</a>
+                <a href="https://slavideo.chatango.com/"
+                    class="tv-focusable px-8 py-3 bg-cinema-dark border border-cinema-red text-white font-bold rounded-lg"
+                    tabindex="7">Chat</a>
+                <a href="https://t.me/Tommy0412"
+                    class="tv-focusable px-8 py-3 bg-cinema-dark border border-cinema-red text-white font-bold rounded-lg"
+                    tabindex="8">Telegram</a>
+                <a href="https://ko-fi.com/embedsito"
+                    class="tv-focusable px-8 py-3 bg-cinema-red text-white font-bold rounded-lg" tabindex="9">Doniraj
+                    ❤️</a>
             </div>
         </div>
+        <div class="text-center mt-10 space-y-4">
+            <p class="text-gray-400">Podijeli SlaVid</p>
+            <div class="flex flex-wrap justify-center gap-3 text-2xl">
+                <a data-share="https://wa.me/?text={text}%20{url}" aria-label="WhatsApp"
+                    class="tv-focusable w-14 h-14 flex items-center justify-center rounded-full bg-green-600"
+                    tabindex="10"><i class="fab fa-whatsapp"></i></a>
+                <a data-share="viber://forward?text={text}%20{url}" aria-label="Viber"
+                    class="tv-focusable w-14 h-14 flex items-center justify-center rounded-full bg-purple-600"
+                    tabindex="10"><i class="fab fa-viber"></i></a>
+                <a data-share="https://t.me/share/url?url={url}&text={text}" aria-label="Telegram"
+                    class="tv-focusable w-14 h-14 flex items-center justify-center rounded-full bg-sky-500"
+                    tabindex="10"><i class="fab fa-telegram"></i></a>
+                <a data-share="https://www.facebook.com/sharer/sharer.php?u={url}" aria-label="Facebook"
+                    class="tv-focusable w-14 h-14 flex items-center justify-center rounded-full bg-blue-600"
+                    tabindex="10"><i class="fab fa-facebook-f"></i></a>
+                <a data-share="https://twitter.com/intent/tweet?url={url}&text={text}" aria-label="X"
+                    class="tv-focusable w-14 h-14 flex items-center justify-center rounded-full bg-black"
+                    tabindex="10"><i class="fab fa-twitter"></i></a>
+                <button type="button" id="copyLink" aria-label="Kopiraj link"
+                    class="tv-focusable w-14 h-14 flex items-center justify-center rounded-full bg-gray-700"
+                    tabindex="10"><i class="fas fa-link"></i></button>
+            </div>
+            <p id="copyMsg" class="text-sm text-cinema-gold h-5" aria-live="polite"></p>
+        </div>
 
+        <script>
+                (() => {
+                    const SHARE_URL = 'https://slavid.site';
+                    const SHARE_TEXT = 'Isprobaj SlaVid!';
+
+                    document.querySelectorAll('[data-share]').forEach(a => {
+                        a.href = a.dataset.share
+                            .replace('{url}', encodeURIComponent(SHARE_URL))
+                            .replace('{text}', encodeURIComponent(SHARE_TEXT));
+                        a.target = '_blank';
+                        a.rel = 'noopener';
+                    });
+
+                    document.getElementById('copyLink').onclick = () => {
+                        const t = document.createElement('textarea');
+                        t.value = SHARE_URL;
+                        document.body.appendChild(t);
+                        t.select();
+                        const ok = document.execCommand('copy');
+                        t.remove();
+                        document.getElementById('copyMsg').textContent = ok ? 'Link kopiran' : SHARE_URL;
+                    };
+                })();
+        </script>
         <footer class="mt-16 text-center text-gray-500 text-sm">
-            <p>SlaVid &copy; 2026</p>
+            <p>SlaVid &copy; <span id="year">2026</span>
+                <a href="https://github.com/Tommy0412" target="_blank" rel="noopener"
+                    class="tv-focusable text-cinema-gold hover:underline" tabindex="11">Tommy0412</a>
+            </p>
+
+            <script>
+                document.getElementById('year').textContent = new Date().getFullYear();
+            </script>
         </footer>
     </div>
 
@@ -137,4 +228,5 @@
     </script>
     <script src="version-check.js"></script>
 </body>
+
 </html>

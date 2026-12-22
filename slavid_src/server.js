@@ -598,7 +598,7 @@ function extractIframeFromMovie(html) {
   }
   if (server2) {
     allUrls.push(server2);
-    console.log("[PUSH SERVER2]", server2);
+    //console.log("[PUSH SERVER2]", server2);
   }
   //console.log("[ALL URLS]", allUrls);
   const embedResult = buildPreferredEmbedResult(allUrls);
@@ -664,7 +664,7 @@ function renderWatchPage({
             </iframe>
            </div>` : `<p class="text-center text-red-400 py-10">${message || (isSeries ? "Epizoda nije prona\u0111ena." : "Film nije prona\u0111en.")}</p>`;
   let movieInfoSection = "";
-  console.log(movieDetails);
+  //console.log(movieDetails);
   if (movieDetails && movieDetails.title) {
     const posterImg = movieDetails.poster ? `<img src="/image-proxy?url=${encodeURIComponent(movieDetails.poster)}" alt="${escapeHtml(movieDetails.title)}" class="w-full h-full object-cover">` : `<div class="w-full h-full bg-gray-800 flex items-center justify-center"><span class="text-4xl text-gray-600">\u{1F3AC}</span></div>`;
     const genresHtml = movieDetails.genres.length ? movieDetails.genres.map((g) => `<span class="px-2 py-1 bg-gray-700 rounded text-xs">${escapeHtml(g)}</span>`).join("") : "";
@@ -2421,134 +2421,118 @@ async function fetchVideotekaSeasonEpisodes(pageHtml, referer, seasonNum) {
     return null;
   }
 }
-function generateVideotekaSeriesWatchPage({ upstreamUrl, seasons, selectedSeason, selectedEpisode, movieDetails, message, playerEmbed }) {
+function renderVideotekaWatchPage({ upstreamUrl, seasons, selectedSeason, selectedEpisode, movieDetails, message, playerEmbed }) {
+  const d = movieDetails || {};
   const seasonNumbers = Object.keys(seasons || {}).map(Number).sort((a, b) => a - b);
+  const isSeries = seasonNumbers.length > 0;
   const episodes = seasons?.[selectedSeason] || {};
   const episodeNumbers = Object.keys(episodes).map(Number).sort((a, b) => a - b);
-  const seasonTabs = seasonNumbers.map((num) => `
-        <button 
-            onclick="switchSeason(${num})" 
-            id="s-btn-${num}"
-            class="season-tab px-4 py-2 rounded-lg border-2 ${num === selectedSeason ? "bg-primary border-primary text-white" : "bg-gray-dark border-gray-light text-gray-300 hover:bg-gray-light hover:text-white"} transition-all font-bold text-sm whitespace-nowrap"
-            tabindex="1">
-            Sezona ${num}
-        </button>
-    `).join("");
-  const episodeGrid = episodeNumbers.map((num) => {
-    const ep = episodes[num];
-    return `
-        <a href="/videoteka/watch?url=${encodeURIComponent(upstreamUrl)}&season=${ep.season}&episode=${ep.episode}" 
-           class="block group">
-            <div class="relative aspect-[2/3] rounded-xl overflow-hidden bg-gray-light mb-2 shadow-lg hover:shadow-primary/50 transition-shadow">
-                <img src="${ep.thumb ? `/image-proxy?url=${encodeURIComponent(ep.thumb)}` : "data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 300%22><rect fill=%22%23242230%22 width=%22200%22 height=%22300%22/><text x=%22100%22 y=%22150%22 text-anchor=%22middle%22 fill=%22%2394a3b8%22 font-family=%22sans-serif%22 font-size=%2216%22>Nema+Slike</text></svg>"}" 
-                     alt="${escapeHtml(ep.title)}" 
-                     class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
-                     onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 300%22><rect fill=%22%23242230%22 width=%22200%22 height=%22300%22/><text x=%22100%22 y=%22150%22 text-anchor=%22middle%22 fill=%22%2394a3b8%22 font-family=%22sans-serif%22 font-size=%2216%22>Nema+Slike</text></svg>';">
-                <div class="absolute inset-0 bg-black/40 group-hover:bg-black/0 transition-colors"></div>
-                <div class="absolute top-2 right-2 bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded">HD</div>
-            </div>
-            <span class="block text-xs text-gray-400 uppercase tracking-widest">Epizoda ${num}</span>
-            <span class="block text-lg font-bold text-white truncate group-hover:text-primary transition-colors">${escapeHtml(ep.title)}</span>
-        </a>
-    `;
+  const watching = Boolean(playerEmbed || message);
+  const watchUrl = (s, e) => `/videoteka/watch?url=${encodeURIComponent(upstreamUrl)}&season=${s}${e ? `&episode=${e}` : ""}`;
+  const list = (arr) => escapeHtml((arr || []).join(", "));
+  const title = escapeHtml(d.title || (isSeries ? "Serija" : "Film"));
+  const meta = [d.year, d.duration, d.rating ? `\u2605 ${d.rating}` : "", d.country]
+    .filter(Boolean).map((v) => `<span>${escapeHtml(String(v))}</span>`).join("");
+  const genres = (d.genres || []).map((g) => `<li>${escapeHtml(g)}</li>`).join("");
+
+  const player = playerEmbed
+    ? `<div class="player">${playerEmbed}</div>`
+    : message ? `<div class="player empty"><p>${escapeHtml(message)}</p></div>` : "";
+
+  const seasonTabs = seasonNumbers.map((n) =>
+    `<a class="chip${n === selectedSeason ? " active" : ""}" href="${watchUrl(n)}">Sezona ${n}</a>`).join("");
+
+  const episodeList = episodeNumbers.map((n) => {
+    const ep = episodes[n];
+    const thumb = ep.thumb ? `<img src="/image-proxy?url=${encodeURIComponent(ep.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+    return `<a class="episode${watching && n === selectedEpisode ? " active" : ""}" href="${watchUrl(ep.season, ep.episode)}">
+        <span class="thumb">${thumb}</span>
+        <span class="ep-text"><small>Epizoda ${n}</small><b>${escapeHtml(ep.title || "")}</b></span>
+      </a>`;
   }).join("");
-  const posterImg = movieDetails?.poster ? `<img src="/image-proxy?url=${encodeURIComponent(movieDetails.poster)}" alt="${escapeHtml(movieDetails.title || "")}" class="w-full h-full object-cover rounded-xl shadow-xl">` : `<div class="w-full h-80 bg-gray-light rounded-xl flex items-center justify-center"><span class="text-gray-500 text-2xl">\u{1F3AC}</span></div>`;
+
   return `<!DOCTYPE html>
 <html lang="hr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${escapeHtml(movieDetails?.title || "Serija")}</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <script>
-        tailwind.config = {
-            theme: { extend: { colors: { primary: '#03c1ef', 'gray-dark': '#0f172a', 'gray-light': '#1e293b', 'gray-border': '#334155' } } }
-        }
-    </script>
-    <style>
-        body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #020617; color: #f8fafc; min-height: 100vh; }
-        .season-tab:hover { background-color: #334155 !important; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${title}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b1120; color: #e2e8f0; font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  a, button { color: inherit; font: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 16px 32px; }
+  .bar { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; }
+  .btn, .chip { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; background: #1e293b; border: 2px solid transparent; border-radius: 10px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .player { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 75vh; background: #000; border-radius: 12px; overflow: hidden; }
+  .player.empty { display: grid; place-items: center; padding: 16px; text-align: center; color: #fca5a5; }
+  .info { display: grid; grid-template-columns: 110px 1fr; gap: 16px; margin-top: 20px; align-items: start; }
+  .info.no-poster { grid-template-columns: 1fr; }
+  .poster { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; }
+  h1 { margin: 0 0 6px; font-size: clamp(1.35rem, 5vw, 2rem); line-height: 1.2; overflow-wrap: anywhere; }
+  .meta, .genres { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 8px; padding: 0; list-style: none; color: #94a3b8; font-size: .9rem; }
+  .genres li { background: #1e293b; border-radius: 99px; padding: 2px 10px; }
+  .about { grid-column: 1 / -1; color: #cbd5e1; }
+  .about p { margin: 0 0 10px; max-width: 75ch; }
+  h2 { font-size: 1.1rem; margin: 24px 0 12px; }
+  .seasons { display: flex; gap: 8px; overflow-x: auto; padding: 4px; }
+  .chip.active { background: #0369a1; }
+  .episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+  .episode { display: flex; gap: 12px; align-items: center; padding: 8px; background: #111c33; border: 2px solid transparent; border-radius: 12px; min-width: 0; }
+  .episode.active { border-color: #38bdf8; }
+  .thumb { flex: 0 0 96px; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; background: #1e293b; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ep-text { min-width: 0; }
+  .ep-text small { display: block; color: #94a3b8; }
+  .ep-text b { display: block; overflow-wrap: anywhere; }
+  .btn:focus-visible, .chip:focus-visible, .episode:focus-visible, .modal-buttons button:focus { outline: 3px solid #38bdf8; outline-offset: 1px; }
+
+  /* resume dialog from the player has fixed desktop sizes */
+  #resume-modal { min-width: 0 !important; width: min(92%, 420px); padding: 16px !important; }
+  #resume-modal h3 { font-size: 1.2rem !important; margin-bottom: 6px !important; }
+  #resume-text { font-size: .95rem !important; margin-bottom: 0 !important; }
+  .modal-buttons { margin-top: 12px !important; gap: 10px !important; }
+  .modal-buttons button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: #334155; color: #fff; font: inherit; }
+
+  @media (max-width: 700px) and (orientation: portrait) {
+    .player { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10; width: calc(100% + 32px); margin: 0 -16px; border-radius: 0; }
+  }
+  @media (min-width: 700px) {
+    .info { grid-template-columns: 180px 1fr; }
+    .info.no-poster { grid-template-columns: 1fr; }
+    .about { grid-column: auto; }
+    .info > div:not(.about) { grid-column: -2; }
+    .info .about { grid-column: -2; }
+    .poster { grid-row: span 2; }
+  }
+</style>
 </head>
-<body class="antialiased">
-    <div class="container mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-6">
-        ${playerEmbed ? `
-        <div class="mb-8">
-            <div class="bg-gray-dark rounded-2xl shadow-2xl p-2 border border-gray-border">
-                <div class="relative aspect-[16/9] rounded-xl overflow-hidden bg-black">
-                    ${playerEmbed}
-                </div>
-            </div>
-        </div>
-        ` : ''}
-        <header class="mb-8">
-            <div class="bg-gray-dark rounded-2xl shadow-2xl p-6 sm:p-8 border border-gray-border">
-                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-                    <div class="flex-1">
-                        <div class="flex items-center gap-3 mb-2">
-                            <span class="text-primary font-bold">SERIJA</span>
-                            ${movieDetails?.year ? `<span class="text-gray-500 text-sm">| ${movieDetails.year}</span>` : ''}
-                        </div>
-                        <h1 class="text-3xl sm:text-4xl font-bold text-white mb-3">${escapeHtml(movieDetails?.title || "Serija")}</h1>
-                        <p class="text-gray-400 text-sm leading-relaxed">${escapeHtml(movieDetails?.description || "Gledaj ovu seriju online sa prevodom u HD rezoluciji.")}</p>
-                        <div class="flex flex-wrap gap-4 mt-4">
-                            ${movieDetails?.genres?.map(g => `<span class="px-3 py-1 bg-gray-light border border-gray-border rounded-full text-sm text-gray-300">${escapeHtml(g)}</span>`).join('') || ''}
-                            ${movieDetails?.rating ? `<span class="flex items-center gap-1 bg-primary/10 text-primary px-3 py-1 rounded-full text-sm font-bold"><i class="fa fa-star"></i> ${movieDetails.rating}</span>` : ''}
-                            ${movieDetails?.duration ? `<span class="flex items-center gap-1 text-gray-400 text-sm"><i class="fa fa-clock"></i> ${movieDetails.duration}</span>` : ''}
-                            ${movieDetails?.director ? `<span class="flex items-center gap-1 text-gray-400 text-sm"><i class="fa fa-user-tie"></i> ${escapeHtml(movieDetails.director)}</span>` : ''}
-                            ${movieDetails?.actors ? `<span class="flex items-center gap-1 text-gray-400 text-sm"><i class="fa fa-users"></i> ${escapeHtml(movieDetails.actors)}</span>` : ''}
-                        </div>
-                    </div>
-                    <div class="flex gap-3 w-full sm:w-auto">
-                        <a href="/videoteka" class="btn-animated bg-gray-light hover:bg-gray-dark text-white px-6 py-3 rounded-xl font-semibold flex items-center justify-center gap-2 border border-gray-border w-full sm:w-auto"><i class="fas fa-home"></i> Po\u010Detna</a>
-                        <button onclick="window.location.reload()" class="btn-animated bg-gray-light hover:bg-gray-dark text-white px-6 py-3 rounded-xl font-semibold flex items-center justify-center gap-2 border border-gray-border"><i class="fas fa-sync-alt"></i> Osve\u017Ei</button>
-                    </div>
-                </div>
-            </div>
-        </header>
-        <div class="bg-gray-dark rounded-2xl shadow-2xl p-6 border border-gray-border">
-            <div class="poster-section mb-6">
-                ${posterImg}
-            </div>
-            <div class="flex flex-col lg:flex-row gap-8">
-                <div class="flex-1">
-                    <div class="flex items-center gap-3 mb-4">
-                        <h2 class="text-xl font-bold text-white">Sezone</h2>
-                        <span class="text-xs text-gray-500 bg-gray-light/50 px-2 py-1 rounded">${seasonNumbers.length} sezona</span>
-                    </div>
-                    <div class="flex flex-wrap gap-2" id="seasonTabs">
-                        ${seasonTabs}
-                    </div>
-                </div>
-                <div class="flex-1">
-                    <div class="flex items-center gap-3 mb-4">
-                        <h2 class="text-xl font-bold text-white">Epizode - Sezona ${selectedSeason}</h2>
-                        <span class="text-xs text-gray-500 bg-gray-light/50 px-2 py-1 rounded">${episodeNumbers.length} epizoda</span>
-                    </div>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4" id="episodeGrid">
-                        ${episodeGrid || `<div class="col-span-full text-center py-20 text-gray-400"><i class="fa fa-video-slash text-2xl mb-3"></i><p>Nema epizoda za ovu sezonu.</p></div>`}
-                    </div>
-                </div>
-            </div>
-        </div>
+<body>
+<div class="wrap">
+  <nav class="bar">
+    <a class="btn" href="/videoteka" onclick="if (history.length > 1) { history.back(); return false; }">\u2190 Nazad</a>
+    <button class="btn" type="button" onclick="location.reload()">\u21bb Osvje\u017ei</button>
+  </nav>
+  ${player}
+  <section class="info${d.poster ? "" : " no-poster"}">
+    ${d.poster ? `<img class="poster" src="/image-proxy?url=${encodeURIComponent(d.poster)}" alt="${title}">` : ""}
+    <div>
+      <h1>${title}</h1>
+      <div class="meta">${meta}</div>
+      <ul class="genres">${genres}</ul>
     </div>
-    <script>
-        function switchSeason(season) {
-            const url = new URL(window.location);
-            url.searchParams.set("season", season);
-            url.searchParams.delete("episode");
-            window.location.href = url.toString();
-        }
-        const seasonButtons = document.querySelectorAll(".season-tab");
-        seasonButtons.forEach(btn => {
-            btn.addEventListener("click", function() {
-                seasonButtons.forEach(b => b.className = "season-tab px-4 py-2 rounded-lg border-2 bg-gray-dark border-gray-light text-gray-300 hover:bg-gray-light hover:text-white transition-all font-bold text-sm whitespace-nowrap");
-                this.className = "season-tab px-4 py-2 rounded-lg border-2 bg-primary border-primary text-white transition-all font-bold text-sm whitespace-nowrap";
-            });
-        });
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    </script>
+    <div class="about">
+      ${d.description ? `<p>${escapeHtml(d.description)}</p>` : ""}
+      ${d.directors?.length ? `<p><b>Re\u017eija:</b> ${list(d.directors)}</p>` : ""}
+      ${d.actors?.length ? `<p><b>Glumci:</b> ${list(d.actors)}</p>` : ""}
+    </div>
+  </section>
+  ${isSeries ? `
+  <h2>Sezone</h2>
+  <div class="seasons">${seasonTabs}</div>
+  <h2>Epizode, sezona ${selectedSeason}</h2>
+  <div class="episodes">${episodeList || "<p>Nema epizoda za ovu sezonu.</p>"}</div>` : ""}
+</div>
 </body>
 </html>`;
 }
@@ -5139,12 +5123,12 @@ var server = http.createServer(async (req, res) => {
             }
           }
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(generateVideotekaSeriesWatchPage({
+          res.end(renderVideotekaWatchPage({
             upstreamUrl: movieUrl,
             seasons,
             selectedSeason,
             selectedEpisode,
-            movieDetails: extractMovieDetails(pageHtml || "", movieUrl)
+            movieDetails: await extractMovieDetails(pageHtml || "", movieUrl)
           }));
           return;
         }
@@ -5154,8 +5138,6 @@ var server = http.createServer(async (req, res) => {
         if (seasonParam && episodeParam) {
           const epLink = findVideotekaEpisodeLink(pageHtml, seasonParam, episodeParam);
           if (!epLink) {
-            // Episode link not found on main page (e.g., season 2 loaded via AJAX).
-            // Fetch season-specific page via AJAX to find the episode link.
             const postIdMatch = pageHtml.match(/postid-(\d+)/);
             const nonceMatch = pageHtml.match(/"nonce":"([^"]+)"/);
             const postId = postIdMatch ? postIdMatch[1] : "";
@@ -5185,7 +5167,6 @@ var server = http.createServer(async (req, res) => {
             episodeHtml = await fetchHtml(epLink) || "";
           }
         }
-        // Make sure the selected season has its episode list (non-first seasons are only available via AJAX)
         if (isSeries && seasonParam) {
           const selN = parseInt(seasonParam, 10);
           if (!seasons[selN] || Object.keys(seasons[selN]).length === 0) {
@@ -5193,9 +5174,8 @@ var server = http.createServer(async (req, res) => {
             if (eps) seasons[selN] = eps;
           }
         }
-        // Always render series watch page with details; if season+episode specified, show player inline
+
         if ((seasonParam && episodeParam) || !isSeries) {
-          // Try to resolve media URL for this episode / movie
           const iframeUrls = collectIframeUrls(episodeHtml || "", targetUrl);
           const n1mwqUrls = iframeUrls.filter((u) => isN1mwqUrl(u) || isVideotekaWrapperUrl(u));
           const ordered = [
@@ -5235,25 +5215,14 @@ var server = http.createServer(async (req, res) => {
             break;
           }
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          const playerEmbedHtml = hlsUrl ? buildHlsPlayerMarkup(hlsUrl, targetUrl, seasonParam, episodeParam, { chrome: true, movieDetails }) : null;
+          const playerEmbedHtml = hlsUrl ? buildHlsPlayerMarkup(hlsUrl, targetUrl, seasonParam, episodeParam, { embedOnly: true }) : null;
           const failMessage = hlsUrl ? null : "Video iframe not found or could not be resolved.";
-          if (!isSeries) {
-            res.end(renderWatchPage({
-              upstreamUrl: movieUrl,
-              isSeries: false,
-              iframeUrl: null,
-              playerEmbed: playerEmbedHtml,
-              message: failMessage,
-              movieDetails: extractMovieDetails(pageHtml || "", movieUrl)
-            }));
-            return;
-          }
-          res.end(generateVideotekaSeriesWatchPage({
+          res.end(renderVideotekaWatchPage({
             upstreamUrl: movieUrl,
-            seasons,
+            seasons: isSeries ? seasons : {},
             selectedSeason: parseInt(seasonParam, 10),
             selectedEpisode: parseInt(episodeParam, 10),
-            movieDetails: extractMovieDetails(pageHtml || "", movieUrl),
+            movieDetails,
             playerEmbed: playerEmbedHtml,
             message: failMessage
           }));
