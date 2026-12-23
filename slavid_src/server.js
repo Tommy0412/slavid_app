@@ -11,6 +11,7 @@ var setCookie = require("set-cookie-parser");
 var urlModule = require("url");
 var dns = require("dns");
 var https = require("https");
+var nodeCrypto = require("crypto");
 try {
   dns.setServers(["1.1.1.1", "1.0.0.1"]);
 } catch (e) {
@@ -1081,151 +1082,156 @@ function buildHlsPlayerMarkup(src, pageurl, season = "", episode = "", options =
 </body>
 </html>`.trim();
 }
+
 var Byse = class {
   constructor() {
     this.userAgent = "Mozilla/5.0 (Linux; Android 6.0.1; SAMSUNG SM-G5510 Build/MMB29M) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/7.2 Chrome/59.0.3071.125 Mobile Safari/537.36";
     this.redirectDomains = ["boosteradx.online", "byse.sx", "streamlyplayer.online"];
     this.lastTargetRef = null;
+    this.cookies = new Map();
   }
+
   async httpRequest(url2, options = {}) {
-    const response = await fetch(url2, options);
-    const rawText = await response.text();
+    const headers = { ...options.headers };
+    if (this.cookies.size) {
+      headers["Cookie"] = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    }
+    const response = await fetch(url2, { ...options, headers });
+    const setCookies = response.headers.getSetCookie ? response.headers.getSetCookie() : [];
+    for (const c of setCookies) {
+      const pair = c.split(";")[0];
+      const i = pair.indexOf("=");
+      if (i > 0) this.cookies.set(pair.slice(0, i).trim(), pair.slice(i + 1));
+    }
+    const text = await response.text();
     if (!response.ok) {
-      const err = new Error(`HTTP Error: ${response.status} at ${url2}`);
+      const err = new Error(`HTTP Error: ${response.status} at ${url2}: ${text.slice(0, 300)}`);
       err.status = response.status;
-      err.responseText = rawText;
+      err.responseText = text;
       throw err;
     }
-    return {
-      json: JSON.parse(rawText),
-      headers: response.headers
-    };
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch (e) {}
+    return { json, text, headers: response.headers };
   }
+
+  async getJson(url2, options) {
+    const result = await this.httpRequest(url2, options);
+    if (!result.json) throw new Error(`Not JSON at ${url2}: ${result.text.slice(0, 300)}`);
+    return result.json;
+  }
+
+  postJson(url2, headers, body) {
+    return this.getJson(url2, {
+      method: "POST",
+      headers: { ...headers, "Origin": new URL(url2).origin, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+  }
+
+  sleep(ms = 300) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
   async getMediaUrl(fullUrl, refererUrl = null) {
     try {
-      let { host, mediaId } = this.extractHostAndId(fullUrl);
-      if (!mediaId) {
-        return null;
-      }
-      let referer = false;
-      if (mediaId.includes("$$")) {
-        const parts = mediaId.split("$$");
-        mediaId = parts[0];
-        referer = parts[1];
-      }
-      if (refererUrl) {
-        referer = refererUrl;
-      }
-      if (this.redirectDomains.includes(host)) {
-        host = "streamlyplayero.online";
-      }
+      this.cookies.clear();
+      const [pageUrl, embedRef] = fullUrl.split("$$");
+      let { host, mediaId } = this.extractHostAndId(pageUrl);
+      if (!mediaId) return null;
+
+      let referer = refererUrl || embedRef;
+      if (referer) referer = new URL("/", referer).href;
+
+      if (this.redirectDomains.includes(host)) host = "streamlyplayero.online";
+
       const webUrl = `https://${host}/e/${mediaId}`;
-      const ref = `https://${host}/`;
+      let ref = `https://${host}/`;
       const headers = {
         "User-Agent": this.userAgent,
-        "Referer": ref,
-        "Origin": ref.slice(0, -1)
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": ref
       };
       if (referer) {
-        const parent = new URL(referer).hostname || "";
-        const parentHost = parent.startsWith("www.") ? parent.slice(4) : parent;
-        headers["X-Embed-Origin"] = parentHost;
+        headers["X-Embed-Origin"] = new URL(referer).hostname.replace(/^www\./, "");
         headers["X-Embed-Referer"] = referer;
       }
+
+      // details (with /embed/ and iframe fallbacks)
       let embed = "";
-      let detailsUrl = `${ref}api/videos/${mediaId}/details`;
+      let details;
       try {
-        const detailsResult2 = await this.httpRequest(detailsUrl, { headers });
-      } catch (err) {
-        if (err.status === 404) {
+        const res = await this.httpRequest(`${ref}api/videos/${mediaId}/details`, { headers });
+        details = res.json;
+        if (!details) {
+          const m = res.text.match(/<iframe\s*src="([^"]+)/);
+          if (!m) throw new Error("Video Link Not Found");
+          const iframeUrl = new URL(m[1], ref).href;
+          ref = new URL("/", iframeUrl).href;
           embed = "embed/";
-          detailsUrl = `${ref}api/videos/${mediaId}/${embed}details`;
-        } else {
-          throw err;
+          details = await this.getJson(iframeUrl.replace("/details", "/embed/details"), { headers });
         }
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        embed = "embed/";
+        details = await this.getJson(`${ref}api/videos/${mediaId}/embed/details`, { headers });
       }
-      const detailsResult = await this.httpRequest(detailsUrl, { headers });
-      await new Promise((r) => setTimeout(r, 300));
-      const details = detailsResult.json;
+      await this.sleep();
+
       let targetRef = ref;
       if (details.embed_frame_url) {
         targetRef = new URL("/", details.embed_frame_url).href;
         headers["X-Embed-Parent"] = webUrl;
-        headers["Referer"] = targetRef;
-        headers["Origin"] = targetRef.slice(0, -1);
+        // the player sends its full page URL, not just the domain
+        headers["Referer"] = details.embed_frame_url;
       }
       this.lastTargetRef = targetRef;
-      const settingsUrl = `${targetRef}api/videos/${mediaId}/${embed}settings`;
-      const settingsResult = await this.httpRequest(settingsUrl, { headers });
-      const settings = settingsResult.json;
-      await new Promise((r) => setTimeout(r, 300));
+
+      const videoApi = `${targetRef}api/videos/${mediaId}/${embed}`;
+      const settings = await this.getJson(`${videoApi}settings`, { headers });
+      await this.sleep();
+
       let data;
       if (settings.captcha_required) {
-        const challengeUrl = `${targetRef}api/videos/access/challenge`;
-        const challengeResult = await this.httpRequest(challengeUrl, {
+        // the player sends no X-Embed-* headers on challenge and attest
+        const accessHeaders = Object.fromEntries(
+          Object.entries(headers).filter(([k]) => !k.startsWith("X-Embed"))
+        );
+        const origin = new URL(targetRef).origin;
+        const challenge = await this.getJson(`${targetRef}api/videos/access/challenge`, {
           method: "POST",
-          headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams()
+          headers: { ...accessHeaders, "Origin": origin }
         });
-        const challenge = challengeResult.json;
-        await new Promise((r) => setTimeout(r, 300));
-        const attestUrl = `${targetRef}api/videos/access/attest`;
-        const attestPayload = this.wn(challenge);
-        const attestResult = await this.httpRequest(attestUrl, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify(attestPayload)
-        });
-        const attest = attestResult.json;
-        await new Promise((r) => setTimeout(r, 300));
+        await this.sleep();
+
+        const attest = await this.postJson(`${targetRef}api/videos/access/attest`, accessHeaders, this.wn(challenge));
         const fingerprint = {
           token: attest.token,
           viewer_id: attest.viewer_id,
           device_id: attest.device_id,
           confidence: attest.confidence
         };
-        const captchaUrl = `${targetRef}api/videos/${mediaId}/${embed}captcha`;
-        const captchaResult = await this.httpRequest(captchaUrl, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ fingerprint })
-        });
-        const captcha = captchaResult.json;
-        await new Promise((r) => setTimeout(r, 300));
+        await this.sleep();
+
+        const captcha = await this.postJson(`${videoApi}captcha`, headers, { fingerprint });
         const solution = this.er(captcha.pow_nonce, captcha.pow_difficulty);
-        if (!solution) return null;
-        const verifyUrl = `${targetRef}api/videos/${mediaId}/${embed}captcha/verify`;
-        const verifyPayload = { pow_token: captcha.pow_token, solution, fingerprint };
-        const verifyResult = await this.httpRequest(verifyUrl, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify(verifyPayload)
+        if (!solution) throw new Error("Unable to solve captcha");
+
+        const verify = await this.postJson(`${videoApi}captcha/verify`, headers, {
+          pow_token: captcha.pow_token,
+          solution,
+          fingerprint
         });
-        const verify = verifyResult.json;
-        await new Promise((r) => setTimeout(r, 300));
-        if (verify.token) {
-          headers["X-Captcha-Token"] = verify.token;
-        } else {
-          console.error("Captcha verification failed:", verify);
-          return null;
-        }
-        const playbackUrl = `${targetRef}api/videos/${mediaId}/${embed}playback`;
-        const playbackResult = await this.httpRequest(playbackUrl, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ fingerprint })
-        });
-        data = playbackResult.json;
-        await new Promise((r) => setTimeout(r, 300));
+        if (!verify.token) throw new Error(`Captcha verification failed: ${JSON.stringify(verify)}`);
+        headers["X-Captcha-Token"] = verify.token;
+        await this.sleep();
+
+        data = await this.postJson(`${videoApi}playback`, headers, { fingerprint });
       } else {
-        const playbackUrl = `${targetRef}api/videos/${mediaId}/${embed}playback`;
-        const fingerprint = this.fp(16, 0.83, 0.94);
-        const playbackResult = await this.httpRequest(playbackUrl, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify(fingerprint)
-        });
-        data = playbackResult.json;
+        data = await this.postJson(`${videoApi}playback`, headers, this.fp(16, 0.83, 0.94));
       }
       return this.handleResponse(data, targetRef);
     } catch (err) {
@@ -1233,6 +1239,7 @@ var Byse = class {
       return null;
     }
   }
+
   handleResponse(data, targetRef) {
     if (!data) return null;
     if (data.sources && data.sources.length) {
@@ -1243,35 +1250,16 @@ var Byse = class {
       const key = this.xn(pd.key_parts, pd.version);
       const decrypted = this.aesGcmDecrypt(key, this.ft(pd.iv), this.ft(pd.payload));
       if (decrypted) {
-        const ct = JSON.parse(decrypted);
-        return this.processSources(ct.sources, targetRef);
+        return this.processSources(JSON.parse(decrypted).sources || [], targetRef);
       }
     }
     return null;
   }
-  extractCookies(setCookieHeader) {
-    if (!setCookieHeader) return "";
-    return setCookieHeader.split(",").map((c) => c.split(";")[0]).join("; ");
-  }
-  mergeCookies(existing, newSetCookie) {
-    if (!newSetCookie) return existing;
-    const nextCookies = this.extractCookies(newSetCookie);
-    if (!existing) return nextCookies;
-    const cookieMap = new Map();
-    [existing, nextCookies].forEach((str) => {
-      str.split(";").forEach((pair) => {
-        const parts = pair.split("=");
-        if (parts[0]) cookieMap.set(parts[0].trim(), pair.trim());
-      });
-    });
-    return Array.from(cookieMap.values()).join("; ");
-  }
+
   ft(e) {
-    let t = e.replace(/-/g, "+").replace(/_/g, "/");
-    const r = (4 - t.length % 4) % 4;
-    t += "=".repeat(r);
-    return Buffer.from(t, "base64");
+    return Buffer.from(e, "base64url");
   }
+
   xn(e, v) {
     let parts = e;
     if (v) {
@@ -1280,30 +1268,22 @@ var Byse = class {
     }
     return Buffer.concat(parts.map((item) => this.ft(item)));
   }
+
   wn(ch) {
-    const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-    const signature = crypto.sign("sha256", Buffer.from(ch.nonce), privateKey);
-    const keyDetails = publicKey.export({ format: "jwk" });
-    const padCoordinate = (base64urlStr) => {
-      let buf = Buffer.from(base64urlStr, "base64");
-      if (buf.length < 32) {
-        const padded = Buffer.alloc(32);
-        buf.copy(padded, 32 - buf.length);
-        buf = padded;
-      }
-      return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    };
-    const x_padded = padCoordinate(keyDetails.x);
-    const y_padded = padCoordinate(keyDetails.y);
-    const b64url = (buf) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const { privateKey, publicKey } = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const signature = nodeCrypto.sign("sha256", Buffer.from(ch.nonce), {
+      key: privateKey,
+      dsaEncoding: "ieee-p1363"
+    });
+    const jwk = publicKey.export({ format: "jwk" });
     const r = Math.random();
     return {
       viewer_id: "",
       device_id: "",
       challenge_id: ch.challenge_id,
       nonce: ch.nonce,
-      signature: b64url(signature),
-      public_key: { crv: "P-256", ext: true, key_ops: ["verify"], kty: "EC", x: x_padded, y: y_padded },
+      signature: signature.toString("base64url"),
+      public_key: { crv: "P-256", ext: true, key_ops: ["verify"], kty: "EC", x: jwk.x, y: jwk.y },
       client: {
         user_agent: this.userAgent,
         architecture: "arm",
@@ -1334,13 +1314,15 @@ var Byse = class {
       attributes: { entropy: "high" }
     };
   }
+
   fh(e) {
-    return crypto.createHash("sha256").update(String(e)).digest("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return nodeCrypto.createHash("sha256").update(String(e)).digest("base64url");
   }
+
   re(t, e) {
-    const m = 4294967295;
-    return (t << e | t >>> 32 - e) & m;
+    return (t << e | t >>> 32 - e) & 4294967295;
   }
+
   ye(t) {
     const m = 4294967295;
     t[0] = t[0] + t[1] & m;
@@ -1352,26 +1334,25 @@ var Byse = class {
     t[2] = t[2] + t[3] & m;
     t[1] = this.re(t[1] ^ t[2], 7);
   }
+
   gr(t) {
     const m = 4294967295;
-    let e = [1779033703, 3144134277, 1013904242, 2773480762];
+    const e = [1779033703, 3144134277, 1013904242, 2773480762];
     const be = 512, lt = 511, dr = 2, lr = 2654435761, hr = 2246822519;
     for (let i = 0; i < t.length; i++) {
       e[0] = e[0] + t[i] & m;
       e[0] = this.re(e[0], 7);
       this.ye(e);
     }
-    for (let i = 0; i < 8; i++) {
-      this.ye(e);
-    }
-    let r = new Array(be).fill(0);
+    for (let i = 0; i < 8; i++) this.ye(e);
+    const r = new Array(be).fill(0);
     for (let i = 0; i < be; i++) {
       this.ye(e);
       r[i] = (e[0] ^ e[2]) & m;
     }
     for (let i = 0; i < dr; i++) {
       for (let s = 0; s < be; s++) {
-        let a = r[s] & lt;
+        const a = r[s] & lt;
         let c = r[s] + r[a] & m;
         c = this.re(c, 13);
         c = (c ^ Math.imul(r[s + 1 & lt], lr) >>> 0) & m;
@@ -1380,14 +1361,14 @@ var Byse = class {
         this.ye(e);
       }
     }
-    let n = new Array(8).fill(0);
-    let o = Math.floor(be / 8);
+    const n = new Array(8).fill(0);
+    const o = Math.floor(be / 8);
     for (let i = 0; i < 8; i++) {
       this.ye(e);
       let s = e[0];
-      let a = i * o;
+      const a = i * o;
       for (let c = 0; c < o; c++) {
-        let d = r[a + c];
+        const d = r[a + c];
         s = s + d & m;
         s = this.re(s, 5);
         s = (s ^ Math.imul(d, hr) >>> 0) & m;
@@ -1396,6 +1377,7 @@ var Byse = class {
     }
     return n;
   }
+
   wr(arr) {
     let bits = 0;
     for (const n of arr) {
@@ -1409,123 +1391,70 @@ var Byse = class {
     }
     return bits;
   }
+
   er(nonce, difficulty, timeout = 45000) {
     if (difficulty <= 0) return "0";
-    if (difficulty > 32) {
-      return this.es(nonce, difficulty, timeout);
-    }
-    const k = 64;
-    const m = 4294967295;
     const start = Date.now();
     const encoder = new TextEncoder();
-    const nonceBytes = encoder.encode(nonce + ":");
     let s = 0;
     while (true) {
-      const cnt = Math.min(k, 10);
-      const ds = Array.from({ length: cnt }, (_, i) => String(s + i));
-      for (let i = 0; i < cnt; i++) {
-        const solBytes = encoder.encode(ds[i]);
-        const dataBytes = new Uint8Array(nonceBytes.length + solBytes.length);
-        dataBytes.set(nonceBytes);
-        dataBytes.set(solBytes, nonceBytes.length);
-        const hashArr = this.gr(dataBytes);
-        if (this.wr(hashArr) >= difficulty) {
-          return String(s + i);
-        }
+      for (let i = 0; i < 10; i++, s++) {
+        const hash = this.gr(encoder.encode(`${nonce}:${s}`));
+        if (this.wr(hash) >= difficulty) return String(s);
       }
-      s += cnt;
-      if (Date.now() - start > timeout) {
-        return null;
-      }
+      if (Date.now() - start > timeout) return null;
     }
   }
-  es(nonce, difficulty, timeout) {
-    const start = Date.now();
-    let s = 0;
-    const encoder = new TextEncoder();
-    const nonceBytes = encoder.encode(nonce + ":");
-    while (true) {
-      for (let i = 0; i < 1024; i++) {
-        const solBytes = encoder.encode(String(s));
-        const dataBytes = new Uint8Array(nonceBytes.length + solBytes.length);
-        dataBytes.set(nonceBytes);
-        dataBytes.set(solBytes, nonceBytes.length);
-        const hashArr = this.gr(dataBytes);
-        if (this.wr(hashArr) >= difficulty) {
-          return String(s);
-        }
-        s++;
-      }
-      if (Date.now() - start > timeout) {
-        return null;
-      }
-    }
-  }
+
   fp(x, y, z) {
-    const v_id = crypto.randomBytes(x).toString("hex");
-    const d_id = crypto.randomBytes(x).toString("hex");
-    const ctime = Math.floor(Date.now() / 1000);
-    const confidence = Math.random() * (z - y) + y;
-    const t_data = {
-      viewer_id: v_id,
-      device_id: d_id,
-      confidence: parseFloat(confidence.toFixed(2)),
-      iat: ctime,
-      exp: ctime + 600
+    const now = Math.floor(Date.now() / 1000);
+    const data = {
+      viewer_id: nodeCrypto.randomBytes(x).toString("hex"),
+      device_id: nodeCrypto.randomBytes(x).toString("hex"),
+      confidence: parseFloat((Math.random() * (z - y) + y).toFixed(2))
     };
-    const t_bdata = Buffer.from(JSON.stringify(t_data)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    const t_sig = crypto.createHash("sha256").update(t_bdata).digest("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    const token = `${t_bdata}.${t_sig}`;
-    t_data.token = token;
-    delete t_data.iat;
-    delete t_data.exp;
-    return { fingerprint: t_data };
+    const body = Buffer.from(JSON.stringify({ ...data, iat: now, exp: now + 600 })).toString("base64url");
+    const sig = nodeCrypto.createHash("sha256").update(body).digest("base64url");
+    return { fingerprint: { ...data, token: `${body}.${sig}` } };
   }
+
   aesGcmDecrypt(key, iv, ciphertext) {
     try {
-      const tag = ciphertext.slice(-16);
-      const data = ciphertext.slice(0, -16);
-      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-      decipher.setAuthTag(tag);
-      return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+      const decipher = nodeCrypto.createDecipheriv("aes-256-gcm", key, iv);
+      decipher.setAuthTag(ciphertext.slice(-16));
+      return Buffer.concat([decipher.update(ciphertext.slice(0, -16)), decipher.final()]).toString("utf8");
     } catch (e) {
       return null;
     }
   }
+
   extractHostAndId(fullUrl) {
     try {
       const url2 = new URL(fullUrl);
       const segments = url2.pathname.split("/").filter(Boolean);
-      const eIndex = segments.indexOf("e");
-      const dIndex = segments.indexOf("d");
-      const downloadIndex = segments.indexOf("download");
       let mediaId;
-      if (eIndex !== -1 && segments[eIndex + 1]) {
-        mediaId = segments[eIndex + 1];
-      } else if (dIndex !== -1 && segments[dIndex + 1]) {
-        mediaId = segments[dIndex + 1];
-      } else if (downloadIndex !== -1 && segments[downloadIndex + 1]) {
-        mediaId = segments[downloadIndex + 1];
-      } else {
-        mediaId = segments.pop();
+      for (const key of ["e", "d", "download"]) {
+        const i = segments.indexOf(key);
+        if (i !== -1 && segments[i + 1]) {
+          mediaId = segments[i + 1];
+          break;
+        }
       }
-      if (mediaId && mediaId.includes("$$")) {
-        mediaId = mediaId.split("$$")[0];
-      }
-      return { host: url2.hostname, mediaId };
+      return { host: url2.hostname, mediaId: mediaId || segments.pop() };
     } catch (e) {
       return { host: null, mediaId: null };
     }
   }
+
   processSources(sourcesList, targetRef) {
-    const sources = sourcesList.map((s) => [s.label || "", s.url || ""]);
-    const sorted = sources.sort((a, b) => this.getQualityValue(b[0]) - this.getQualityValue(a[0]));
-    let uri = sorted.length ? sorted[0][1] : "";
-    if (uri && uri.startsWith("/")) uri = new URL(uri, targetRef).href;
+    const sorted = [...sourcesList].sort((a, b) => this.getQualityValue(b.label) - this.getQualityValue(a.label));
+    let uri = sorted.length ? sorted[0].url || "" : "";
+    if (uri.startsWith("/")) uri = new URL(uri, targetRef).href;
     return uri;
   }
+
   getQualityValue(label) {
-    const q = { "4k": 2160, "1080p": 1080, "720p": 720, "480p": 480, "360p": 360 };
+    const q = { "4k": 2160, "2160p": 2160, "1080p": 1080, "720p": 720, "480p": 480, "360p": 360 };
     label = (label || "").toLowerCase();
     for (const k in q) if (label.includes(k)) return q[k];
     return 0;
